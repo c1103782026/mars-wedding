@@ -67,18 +67,19 @@ canvas{display:block}
 .boot-tip{margin-top:18px;color:#cfe6b6;font-size:14px;letter-spacing:2px}
 
 .music-entry{
-  position:fixed;inset:0;display:grid;place-items:center;background:#3a5033;isolation:isolate;
-  padding:calc(16px + var(--sat)) calc(20px + var(--sar)) calc(16px + var(--sab)) calc(20px + var(--sal))
+  position:fixed;inset:0;z-index:120;display:grid;place-items:center;
+  background:rgba(20,12,4,.58);
+  padding:calc(16px + var(--sat)) calc(20px + var(--sar)) calc(16px + var(--sab)) calc(20px + var(--sal));
+  animation:modalIn .25s ease
 }
-.entry-town{position:absolute;inset:0;z-index:-1;background-position:center;background-size:cover;image-rendering:pixelated}
-.entry-town::after{content:'';position:absolute;inset:0;background:rgba(26,28,17,.48)}
+.music-entry:focus{outline:none}
 .music-entry .entry-card{width:min(100%,320px);margin:0;padding:22px 20px 24px;text-align:center}
 .entry-card .ico{width:42px;height:42px}
 .entry-card h1{margin:5px 0 22px;font-size:clamp(20px,5vw,25px);line-height:1.3;color:var(--wood-dark)}
 .entry-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .entry-actions button{min-height:48px;padding:6px 2px;justify-content:center;gap:5px;font-size:16px;font-weight:700;white-space:nowrap;touch-action:manipulation}
-.entry-quiet{color:var(--wood-dark);background:var(--paper-3);border:2px solid var(--wood);box-shadow:0 3px 0 var(--wood)}
-.entry-quiet:active{transform:translateY(2px);box-shadow:0 1px 0 var(--wood)}
+.entry-quiet{color:var(--wood-dark);background:var(--paper-3);border:3px solid var(--wood);box-shadow:0 5px 0 var(--wood);transition:transform .08s}
+.entry-quiet:active{transform:translateY(3px);box-shadow:0 1px 0 var(--wood)}
 .entry-actions button:focus-visible{outline:3px solid var(--wood-dark);outline-offset:3px}
 
 /* ---------- 机身 ---------- */
