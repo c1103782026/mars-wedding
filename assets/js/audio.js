@@ -16,6 +16,12 @@
   var config = global.SDW_CONFIG || {};
   var track = config.musicFile ? (document.getElementById('weddingMusic') || new Audio()) : null;
   var trackPlaying = false, sourcesExhausted = false;
+  var opening = document.getElementById('musicOpening');
+  if (opening && opening.dataset.track !== config.musicFile) opening = null;
+  var openingDecoded, streamHeard = false, streamAligned = false;
+  var requested = false, retryAfter = 0, bridgeTried = false, boundaryTimer;
+  var retryTimer, retryDelay = 3500;
+  var resumeAt = null, lastStreamPosition = 0, stallTimer;
   if (track) {
     track.preload = 'none';
     track.loop = true;
@@ -30,14 +36,47 @@
       originalSource.addEventListener('error', function () {
         sourcesExhausted = true;
         setTrackPlaying(false);
+        recoverRecording();
       });
       track.appendChild(originalSource);
     } else {
       track.src = config.musicFile;
     }
-    track.addEventListener('playing', function () { setTrackPlaying(true); });
+    track.addEventListener('playing', function () {
+      if (muted || !requested || track.paused) return;
+      clearTimeout(stallTimer);
+      trackPlaying = true;
+      takeOverFromOpening();
+    });
+    track.addEventListener('loadedmetadata', function () {
+      if (resumeAt === null) return;
+      var position = resumeAt + recordingOffset();
+      if (position >= track.duration - 0.15) { resumeAt = null; return; }
+      try { track.currentTime = position; } catch (e) {}
+    });
+    track.addEventListener('timeupdate', function () {
+      if (streamHeard && !track.paused && !track.seeking && track.readyState >= 2) {
+        lastStreamPosition = Math.max(0, track.currentTime - recordingOffset());
+      }
+    });
+    ['progress', 'canplaythrough', 'seeked', 'timeupdate'].forEach(function (event) {
+      track.addEventListener(event, function () {
+        if (trackPlaying && !streamHeard && musicSource && track.readyState >= 3) takeOverFromOpening();
+      });
+    });
     ['pause', 'waiting', 'ended', 'error'].forEach(function (event) {
       track.addEventListener(event, function () { setTrackPlaying(false); });
+    });
+    track.addEventListener('error', recoverRecording);
+    track.addEventListener('waiting', function () {
+      if (!streamHeard || !requested || muted) return;
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(function () {
+        if (!streamHeard || !requested || muted || document.hidden || track.paused || track.readyState >= 3) return;
+        recoverRecording();
+        track.load();
+        musicStart();
+      }, 6500);
     });
   }
   function notifyMusicState() {
@@ -46,6 +85,70 @@
   function setTrackPlaying(playing) {
     trackPlaying = playing;
     notifyMusicState();
+  }
+
+  function recordingOffset() {
+    // 原始 MP3 比移动版多 0.45 秒前导静音。
+    return track.currentSrc === new URL(config.musicFile, document.baseURI).href ? 0.45 : 0;
+  }
+
+  function recoverRecording() {
+    clearTimeout(stallTimer);
+    streamAligned = false;
+    if (streamHeard) {
+      resumeAt = track.currentTime > 0 ? Math.max(0, track.currentTime - recordingOffset()) : lastStreamPosition;
+      streamHeard = false;
+      if (requested && !muted && !document.hidden) { resume(); playOpening(); }
+    }
+    scheduleStreamRetry();
+  }
+
+  function takeOverFromOpening() {
+    if (!requested || muted || track.paused || track.seeking) return;
+    if (musicSource && ctx.state === 'running' && !streamAligned) {
+      var position = (resumeAt === null ? loopPosition() : resumeAt) + recordingOffset();
+      if (resumeAt !== null && !track.seekable.length && Math.abs(track.currentTime - position) > 0.5) {
+        position = loopPosition() + recordingOffset();
+      }
+      // 弱网下先攒够几秒，再交给完整录音，以免刚切换就卡住。
+      var ranges = track.buffered;
+      var ready = ranges.length === 0 && track.readyState === 4;
+      var bufferEnd = Math.min(position + 6, track.duration || Infinity) - 0.05;
+      for (var i = 0; i < ranges.length; i++) {
+        if (ranges.start(i) <= position + 0.1 && ranges.end(i) >= bufferEnd) ready = true;
+      }
+      if (!ready) return;
+      if (Math.abs(track.currentTime - position) > 0.18) {
+        var seekable = track.seekable;
+        var canSeek = false;
+        for (var j = 0; j < seekable.length; j++) {
+          if (seekable.start(j) <= position && seekable.end(j) >= position) canSeek = true;
+        }
+        if (!canSeek) {
+          // 有些静态服务器不支持分段请求，在前奏下一次回到开头时接入。
+          track.pause();
+          try { track.currentTime = 0; } catch (e) {}
+          boundaryTimer = setTimeout(function () {
+            boundaryTimer = null;
+            if (!requested || muted || document.hidden) return;
+            streamAligned = true;
+            musicStart();
+          }, (musicLoop.duration - loopPosition()) * 1000);
+          return;
+        }
+        streamAligned = true;
+        try { track.currentTime = position; } catch (e) { /* 某些内核只支持从头播放。 */ }
+        if (track.seeking) return;
+      }
+    }
+    streamHeard = true;
+    resumeAt = null;
+    retryDelay = 3500;
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    stopMusicLoop();
+    track.muted = false;
+    setTrackPlaying(true);
   }
 
   var NOTES = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
@@ -61,9 +164,9 @@
   function init() {
     if (ctx || !AC) return;
     ctx = new AC();
-    if (!track) ctx.onstatechange = notifyMusicState;
+    ctx.onstatechange = notifyMusicState;
     master = ctx.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ctx.destination);
-    musicGain = ctx.createGain(); musicGain.gain.value = 0; musicGain.connect(master);
+    musicGain = ctx.createGain(); musicGain.gain.value = 0; musicGain.connect(track ? ctx.destination : master);
     sfxGain = ctx.createGain(); sfxGain.gain.value = 0.5; sfxGain.connect(master);
     // 八音盒的高音经低通柔化，再加入少许回声。
     musicFilter = ctx.createBiquadFilter();
@@ -231,18 +334,48 @@
     return loop;
   }
 
+  // 开场取自同一份录音，随请柬到达。慢网时本机循环，流媒体可播后接续当前位置。
+  function playOpening() {
+    if (!opening || streamHeard || musicSource) return;
+    if (!ctx) return;
+    if (!openingDecoded) {
+      openingDecoded = new Promise(function (resolve, reject) {
+        var encoded = atob(opening.textContent.trim());
+        var bytes = Uint8Array.from(encoded, function (ch) { return ch.charCodeAt(0); });
+        var decoding = ctx.decodeAudioData(bytes.buffer, resolve, reject);
+        if (decoding) decoding.catch(reject);
+      }).catch(function () { return null; });
+    }
+    openingDecoded.then(function (buffer) {
+      if (!buffer || muted || !requested || streamHeard || musicSource) return;
+      musicLoop = buffer;
+      track.muted = true;
+      startMusicLoop();
+      notifyMusicState();
+    });
+  }
+
   function musicStart() {
     if (muted) return false;
+    requested = true;
+    resume();
     try {
       if (!track) return startMusicLoop();
-      if (trackPlaying && !track.paused) return true;
+      if (boundaryTimer != null) return true;
+      if (trackPlaying && !track.paused && !track.muted) return true;
+      playOpening();
       if (track.error || sourcesExhausted || track.networkState === track.NETWORK_NO_SOURCE) {
         sourcesExhausted = false;
         track.load();
       }
       var playback = track.play();
-      if (playback) return playback.then(function () { return !muted && !track.paused; }, function () {
+      if (playback) return playback.then(function () { return !muted && !track.paused; }, function (error) {
         if (track.paused) setTrackPlaying(false);
+        if (requested && !muted && !bridgeTried && error && error.name === 'NotAllowedError' &&
+            global.WeixinJSBridge && typeof global.WeixinJSBridge.invoke === 'function') {
+          bridgeTried = true;
+          try { global.WeixinJSBridge.invoke('getNetworkType', {}, retryStream); } catch (e) {}
+        }
         return false;
       });
       // 旧版内核由 playing 事件通知真实播放状态。
@@ -258,7 +391,7 @@
     var source = ctx.createBufferSource();
     source.buffer = musicLoop;
     source.loop = true;
-    source.connect(musicFilter);
+    source.connect(track ? musicGain : musicFilter);
     source.onended = function () { source.disconnect(); };
     musicGain.gain.cancelScheduledValues(now);
     musicGain.gain.setValueAtTime(0, now);
@@ -269,20 +402,41 @@
     return true;
   }
 
-  function musicStop() {
-    if (track) { track.pause(); return; }
+  function loopPosition() {
+    return (musicOffset + ctx.currentTime - musicStartedAt) % musicLoop.duration;
+  }
+
+  function stopMusicLoop() {
     if (!musicSource) return;
     var now = ctx.currentTime;
-    musicOffset = (musicOffset + now - musicStartedAt) % musicLoop.duration;
+    musicOffset = loopPosition();
     musicGain.gain.cancelScheduledValues(now);
     musicGain.gain.setValueAtTime(musicGain.gain.value, now);
     musicGain.gain.linearRampToValueAtTime(0, now + 0.035);
-    musicSource.stop(now + 0.035);
+    musicSource.stop(track ? now : now + 0.035);
     musicSource = null;
+  }
+
+  function musicStop() {
+    requested = false;
+    clearTimeout(boundaryTimer);
+    boundaryTimer = null;
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    retryDelay = 3500;
+    clearTimeout(stallTimer);
+    if (track) {
+      track.muted = true;
+      track.pause();
+      trackPlaying = false;
+      if (!streamHeard) streamAligned = false;
+    }
+    stopMusicLoop();
   }
 
   function setMuted(value) {
     muted = value;
+    bridgeTried = false;
     try {
       if (muted) localStorage.setItem(muteKey, 'yes');
       else localStorage.removeItem(muteKey);
@@ -295,7 +449,7 @@
   }
 
   function musicRequested() {
-    return !muted && (track ? !track.paused && !track.error && !sourcesExhausted : Boolean(musicSource));
+    return !muted && requested;
   }
 
   function musicToggle() {
@@ -304,12 +458,43 @@
     return !requested;
   }
 
+  function scheduleStreamRetry() {
+    if (!requested || muted || streamHeard || retryTimer != null || navigator.onLine === false) return;
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      retryStream();
+    }, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 60000);
+  }
+
+  function retryStream() {
+    if (!track || !requested || muted || document.hidden || navigator.onLine === false) return;
+    resume();
+    if (!track.error && !sourcesExhausted && !track.paused) return;
+    if (Date.now() < retryAfter) { scheduleStreamRetry(); return; }
+    retryAfter = Date.now() + 3000;
+    musicStart();
+  }
+  global.addEventListener('online', function () {
+    if (!requested || muted || document.hidden) return;
+    retryAfter = 0;
+    if (track && !streamHeard) { track.load(); musicStart(); }
+    else retryStream();
+  });
+  document.addEventListener('WeixinJSBridgeReady', retryStream);
+  document.addEventListener('click', function (event) {
+    if (!event.target.closest('#musicPrompt, #btnMusic')) retryStream();
+  });
+
   global.Chip = {
     play: play, resume: resume,
     musicStart: musicStart, musicStop: musicStop, musicToggle: musicToggle, setMuted: setMuted,
     get muted() { return muted; },
     get musicRequested() { return musicRequested(); },
     musicTitle: track ? (config.musicTitle || '配乐') : BGM.title,
-    get musicOn() { return track ? trackPlaying && !track.paused : Boolean(musicSource && ctx.state === 'running'); }
+    get musicOn() {
+      return !muted && Boolean((track && trackPlaying && !track.paused && !track.muted) ||
+        (musicSource && ctx.state === 'running'));
+    }
   };
 })(window);

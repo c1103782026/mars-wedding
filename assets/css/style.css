@@ -33,6 +33,8 @@
 
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
+#game [data-preview]{background-image:var(--scene-preview)}
+#game:not([aria-hidden="true"]) [data-preview]{background-image:var(--scene-art),var(--scene-preview)}
 html,body{height:100%;overscroll-behavior:none}
 body{
   font-family:var(--cnfont);

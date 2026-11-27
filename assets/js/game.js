@@ -78,10 +78,21 @@
   // 把 index.html 里的 data-img / data-bg 占位替换成真实路径
   function applyImages() {
     $$('img[data-img]').forEach(function (el) {
-      el.src = displayImage(el.getAttribute('data-img'));
+      var url = displayImage(el.getAttribute('data-img'));
+      if (!el.getAttribute('src')) { el.src = url; return; }
+      // 大屏使用原图；请求失败时继续保留页面自带的头像。
+      if (matchMedia('(min-width: 761px)').matches && !(navigator.connection && navigator.connection.saveData)) {
+        var original = new Image();
+        original.fetchPriority = 'low';
+        original.onload = function () { el.src = url; };
+        original.src = url;
+      }
     });
     $$('[data-bg]').forEach(function (el) {
-      el.style.backgroundImage = "url('" + displayImage(el.getAttribute('data-bg')) + "')";
+      var artwork = "url('" + new URL(displayImage(el.getAttribute('data-bg')), document.baseURI).href + "')";
+      if (!el.dataset.preview) { el.style.backgroundImage = artwork; return; }
+      el.style.setProperty('--scene-art', artwork);
+      el.style.setProperty('--scene-preview', "url('" + el.dataset.preview + "')");
     });
     var og = document.querySelector('meta[property="og:image"]');
     if (og && !/^https?:\/\//i.test(og.content)) {
@@ -216,7 +227,9 @@
   function say(lines, who) {
     var faces = { groom: 'groom.jpg', bride: 'bride.jpg', npc: 'town.jpg' };
     var names = { groom: CFG.groom, bride: CFG.bride, npc: '火星镇村民' };
-    $('#dlgFace').src = imgPath(faces[who] || faces.groom);
+    var face = faces[who] || faces.groom;
+    var portrait = $('.title-couple img[data-img="' + face + '"]');
+    $('#dlgFace').src = (portrait ? portrait.src : $('.title-town').dataset.preview) || displayImage(face);
     $('#dlgName').textContent = names[who] || '？？？';
     dlg.queue = [].concat(lines);
     $('#dialogue').classList.add('show');
@@ -933,7 +946,7 @@
   function showMusicState() {
     var button = $('#btnMusic');
     var requested = Chip.musicRequested;
-    button.classList.toggle('off', !requested);
+    button.classList.toggle('off', !Chip.musicOn);
     button.setAttribute('aria-pressed', String(requested));
     button.title = !requested ? '播放背景音乐' : Chip.musicOn ? '静音' : '音乐缓冲中，点按静音';
     button.setAttribute('aria-label', button.title + ' · ' + Chip.musicTitle);
@@ -1156,7 +1169,6 @@
       waiting = false;
       clearTimeout(waitTimer);
       global.removeEventListener('weddingmusicchange', enterWhenPlaying);
-      document.removeEventListener('WeixinJSBridgeReady', retryInWeChat);
       entry.hidden = true;
       game.removeAttribute('inert');
       game.removeAttribute('aria-hidden');
@@ -1165,14 +1177,11 @@
     function enterWhenPlaying() {
       if (waiting && Chip.musicOn) finishEntry();
     }
-    function retryInWeChat() {
-      if (waiting && !Chip.muted) Chip.musicStart();
-    }
     function offerRetry() {
       if (entered || !waiting) return;
       clearTimeout(waitTimer);
       playButton.disabled = false;
-      feedback.textContent = '音乐还没响，可以再点播放或静音进入。';
+      feedback.textContent = '可以再点一次播放，或先静音浏览。';
     }
     playButton.addEventListener('click', function () {
       var thisAttempt = ++attempt;
@@ -1186,16 +1195,11 @@
       Promise.resolve(Chip.setMuted(false)).then(function (started) {
         if (thisAttempt !== attempt || entered) return;
         if (started) enterWhenPlaying();
-        else if (waiting && !entered && global.WeixinJSBridge && typeof global.WeixinJSBridge.invoke === 'function') {
-          // 旧版微信可能要等原生桥就绪后才允许当前页面播放。
-          try { global.WeixinJSBridge.invoke('getNetworkType', {}, retryInWeChat); }
-          catch (e) { offerRetry(); }
-        } else offerRetry();
+        else playButton.disabled = false;
       });
     });
     $('#musicMute').addEventListener('click', function () { waiting = false; Chip.setMuted(true); finishEntry(); });
     global.addEventListener('weddingmusicchange', enterWhenPlaying);
-    document.addEventListener('WeixinJSBridgeReady', retryInWeChat);
 
     function startIntro() {
       if (document.hidden) return;
