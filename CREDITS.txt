@@ -1,0 +1,11 @@
+Based on Stardew Wedding / StardewValleyWeddingInvitation
+Source: https://github.com/kang921493061/StardewValleyWeddingInvitation
+
+Original README license statement:
+MIT，可自由修改使用，请保留本声明。界面风格致敬 Stardew Valley，示例图为 AI 生成。
+ 
+背景音乐《小镇里的花》
+原作曲、原唱：华晨宇。专辑《希忘Hope》。
+本请柬使用独立合成的器乐编配，演奏原曲前奏、主歌、第一次副歌及间奏（0:00 至约 2:39）。
+原曲：https://music.163.com/song?id=2006472438
+
