@@ -1,6 +1,7 @@
 const invitationOrigin = 'https://c1103782026.github.io';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const recordIdPattern = /^rec[A-Za-z0-9]{4,64}$/;
+const requestIdField = '回执编号';
 const encoder = new TextEncoder();
 
 function json(status, body, origin) {
@@ -44,6 +45,29 @@ async function readGuest(request) {
   try { return JSON.parse(text + decoder.decode()); } catch { return null; }
 }
 
+async function findSubmission(records, requestId, options) {
+  const url = new URL(records);
+  url.search = new URLSearchParams({
+    filter: 'CurrentValue.[' + requestIdField + '] = "' + requestId + '"',
+    field_names: JSON.stringify([requestIdField]), page_size: '2'
+  });
+  const result = await fetch(url, { ...options, method: 'GET', cache: 'no-store' });
+  if (!result.ok) throw new Error('Lookup failed');
+  const reply = await result.json();
+  if (reply.code !== 0 || reply.data?.has_more !== false) throw new Error('Unconfirmed lookup');
+  const { items, total } = reply.data;
+  // Feishu omits items when a filtered list is empty.
+  if (items == null && total === 0) return null;
+  if (!Array.isArray(items) || items.length > 1 || (total !== undefined && total !== items.length)) {
+    throw new Error('Unconfirmed lookup');
+  }
+  if (!items.length) return null;
+  const value = items[0].fields?.[requestIdField];
+  const text = Array.isArray(value) ? value.map(part => part.text).join('') : value;
+  if (text !== requestId || !recordIdPattern.test(items[0].record_id || '')) throw new Error('Invalid match');
+  return items[0].record_id;
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin');
@@ -62,7 +86,8 @@ export default {
     const data = await readGuest(request);
     const name = typeof data?.name === 'string' ? data.name.trim() : '';
     if (!name || name.length > 48 || /[\u0000-\u001f\u007f]/.test(name) ||
-        !Number.isSafeInteger(data.count) || data.count < 1 || !uuid.test(data.requestId)) {
+        !Number.isSafeInteger(data.count) || data.count < 1 ||
+        typeof data.requestId !== 'string' || !uuid.test(data.requestId)) {
       return json(400, { ok: false }, origin);
     }
     if (!env.FEISHU_BASE_TOKEN || !env.FEISHU_TABLE_ID || !env.FEISHU_PERSONAL_TOKEN || !env.RECEIPT_SECRET) {
@@ -73,25 +98,33 @@ export default {
       const key = await signatureKey(env.RECEIPT_SECRET);
       const base = encodeURIComponent(env.FEISHU_BASE_TOKEN), table = encodeURIComponent(env.FEISHU_TABLE_ID);
       const endpoint = new URL('https://base-api.feishu.cn/open-apis/bitable/v1/apps/' + base + '/tables/' + table + '/records');
+      const options = {
+        headers: { Authorization: 'Bearer ' + env.FEISHU_PERSONAL_TOKEN, 'Content-Type': 'application/json' },
+        redirect: 'manual', signal: AbortSignal.timeout(10000)
+      };
+      const fields = { '姓名': name, '出席人数（含本人）': data.count };
       let recordId;
       if (data.receipt !== undefined) {
         recordId = await receiptRecord(data.receipt, key);
         if (!recordId) return json(403, { ok: false }, origin);
         endpoint.pathname += '/' + recordId;
       } else {
-        // Feishu uses client_token to deduplicate a retried create request.
+        const existing = await findSubmission(endpoint, data.requestId, options);
+        if (existing) return json(200, { ok: true, receipt: await makeReceipt(existing, key) }, origin);
+        fields[requestIdField] = data.requestId;
         endpoint.searchParams.set('client_token', data.requestId);
       }
       const result = await fetch(endpoint, {
-        method: recordId ? 'PUT' : 'POST',
-        headers: { Authorization: 'Bearer ' + env.FEISHU_PERSONAL_TOKEN, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fields: { '姓名': name, '出席人数（含本人）': data.count } }),
-        redirect: 'manual', signal: AbortSignal.timeout(10000)
+        ...options, method: recordId ? 'PUT' : 'POST', body: JSON.stringify({ fields })
       });
-      if (!result.ok) return json(502, { ok: false }, origin);
       const reply = await result.json();
+      // Two creates may both read an empty result. Feishu rejects the second without returning the row ID.
+      if (!recordId && reply.code === 1254608) {
+        const existing = await findSubmission(endpoint, data.requestId, options);
+        if (existing) return json(200, { ok: true, receipt: await makeReceipt(existing, key) }, origin);
+      }
       const savedId = reply.data?.record?.record_id;
-      if (reply.code !== 0 || !recordIdPattern.test(savedId || '') || (recordId && savedId !== recordId)) {
+      if (!result.ok || reply.code !== 0 || !recordIdPattern.test(savedId || '') || (recordId && savedId !== recordId)) {
         return json(502, { ok: false }, origin);
       }
       return json(200, { ok: true, receipt: await makeReceipt(savedId, key) }, origin);
