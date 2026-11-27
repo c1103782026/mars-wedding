@@ -15,17 +15,23 @@
   try { muted = localStorage.getItem(muteKey) === 'yes'; } catch (e) {}
   var config = global.SDW_CONFIG || {};
   var track = config.musicFile ? new Audio() : null;
+  var trackPlaying = false;
   if (track) {
     track.preload = 'none';
     track.loop = true;
     track.volume = MUSIC_LEVEL;
     track.src = config.musicFile;
-    ['playing', 'pause', 'ended', 'error'].forEach(function (event) {
-      track.addEventListener(event, notifyMusicState);
+    track.addEventListener('playing', function () { setTrackPlaying(true); });
+    ['pause', 'waiting', 'ended', 'error'].forEach(function (event) {
+      track.addEventListener(event, function () { setTrackPlaying(false); });
     });
   }
   function notifyMusicState() {
     global.dispatchEvent(new Event('weddingmusicchange'));
+  }
+  function setTrackPlaying(playing) {
+    trackPlaying = playing;
+    notifyMusicState();
   }
 
   var NOTES = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
@@ -215,13 +221,12 @@
     if (muted) return false;
     try {
       if (!track) return startMusicLoop();
-      if (!track.paused) return !track.error;
+      if (!track.paused) return trackPlaying;
       var playback = track.play();
-      notifyMusicState();
       if (playback) playback.catch(function () {
-        notifyMusicState();
+        if (track.paused) setTrackPlaying(false);
       });
-      return !track.paused && !track.error;
+      return trackPlaying;
     } catch (e) { return false; }
   }
 
@@ -268,7 +273,7 @@
   }
 
   function musicToggle() {
-    var playing = track ? (!muted && !track.paused && !track.error) : Boolean(musicSource && ctx && ctx.state === 'running');
+    var playing = track ? !track.paused : Boolean(musicSource && ctx.state === 'running');
     setMuted(playing);
     return !playing;
   }
@@ -278,6 +283,6 @@
     musicStart: musicStart, musicStop: musicStop, musicToggle: musicToggle, setMuted: setMuted,
     get muted() { return muted; },
     musicTitle: track ? (config.musicTitle || '配乐') : BGM.title,
-    get musicOn() { return track ? (!muted && !track.paused && !track.error) : Boolean(musicSource && ctx && ctx.state === 'running'); }
+    get musicOn() { return track ? trackPlaying && !track.paused : Boolean(musicSource && ctx.state === 'running'); }
   };
 })(window);
