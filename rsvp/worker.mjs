@@ -86,7 +86,7 @@ export default {
         method: recordId ? 'PUT' : 'POST',
         headers: { Authorization: 'Bearer ' + env.FEISHU_PERSONAL_TOKEN, 'Content-Type': 'application/json' },
         body: JSON.stringify({ fields: { '姓名': name, '出席人数（含本人）': data.count } }),
-        redirect: 'error', signal: AbortSignal.timeout(10000)
+        redirect: 'manual', signal: AbortSignal.timeout(10000)
       });
       if (!result.ok) return json(502, { ok: false }, origin);
       const reply = await result.json();
