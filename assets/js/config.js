@@ -20,7 +20,9 @@
     onlineReplies: false,
     guestRsvpEndpoint: 'https://mars-wedding-rsvp.pages.dev/api/guest-rsvp',
     imageBase: 'assets/img/',
+    mobileImages: { 'town.jpg': 'mobile/town.webp', 'wedding.jpg': 'mobile/wedding.webp', 'hall.jpg': 'mobile/hall.webp', 'thanks.jpg': 'mobile/thanks.webp' },
     musicFile: 'assets/audio/flowers-first-half.mp3',
+    musicStreamFile: 'assets/audio/flowers-stream.m4a',
     musicTitle: '《小镇里的花》· 婚礼器乐（前半首）',
     artVersion: 'pixel-34',
     album: [

@@ -40,6 +40,7 @@
   var keys = {};
   var focusEl = null;
   var enabled = true;
+  var frameRequest = 0;
   var lastStep = 0;
   var animT = 0;
 
@@ -130,10 +131,9 @@
   }
 
   function loop(ts) {
-    requestAnimationFrame(loop);
-    if (!cv) return;
+    if (!enabled || !cv) { frameRequest = 0; return; }
+    frameRequest = requestAnimationFrame(loop);
     ctx.clearRect(0, 0, cv.width, cv.height);
-    if (!enabled) return;
 
     var sp = innerWidth < 640 ? 2.4 : 3.1;
     var dx = 0, dy = 0;
@@ -229,7 +229,7 @@
     // 图片加载完成后布局可能变化，若小人还没动过则重新定位
     addEventListener('load', function () { if (!groom.moving) placeSpawn(); });
     bind();
-    requestAnimationFrame(loop);
+    frameRequest = requestAnimationFrame(loop);
   }
 
   global.Player = {
@@ -237,10 +237,12 @@
     enable: function (v) {
       enabled = v;
       if (!v) {
+        cancelAnimationFrame(frameRequest);
+        frameRequest = 0;
         keys = {};
         if (focusEl) { focusEl.classList.remove('focus-hot'); focusEl = null; }
         if (ctx && cv) ctx.clearRect(0, 0, cv.width, cv.height);
-      }
+      } else if (cv && !frameRequest) frameRequest = requestAnimationFrame(loop);
     },
     place: function (x, y) { groom.x = x; groom.y = y; trail.length = 0; },
     get pos() { return { x: groom.x, y: groom.y }; }

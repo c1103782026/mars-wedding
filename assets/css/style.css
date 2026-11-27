@@ -3,6 +3,8 @@
    Stardew Wedding · 婚礼请柬样式（新人信息见 assets/js/game.js 的 CFG）
    ============================================================ */
 
+@font-face{font-family:'Press Start 2P';font-style:normal;font-weight:400;font-display:swap;src:url('../fonts/press-start-2p-latin.woff2') format('woff2')}
+
 /* ---------- 变量 ---------- */
 :root{
   --wood-dark:#5a3115;
@@ -78,6 +80,7 @@ canvas{display:block}
 .entry-quiet{color:var(--wood-dark);background:var(--paper-3);border:2px solid var(--wood);box-shadow:0 3px 0 var(--wood)}
 .entry-quiet:active{transform:translateY(2px);box-shadow:0 1px 0 var(--wood)}
 .entry-actions button:focus-visible{outline:3px solid var(--wood-dark);outline-offset:3px}
+#musicEntryStatus{margin:12px 0 0;font-size:14px;line-height:1.4;color:var(--wood-dark)}
 
 /* ---------- 机身 ---------- */
 .game{position:fixed;inset:0 0 auto;height:100%;height:100dvh;overflow:hidden}

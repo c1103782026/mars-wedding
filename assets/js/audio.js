@@ -14,13 +14,27 @@
   var muted = false;
   try { muted = localStorage.getItem(muteKey) === 'yes'; } catch (e) {}
   var config = global.SDW_CONFIG || {};
-  var track = config.musicFile ? new Audio() : null;
-  var trackPlaying = false;
+  var track = config.musicFile ? (document.getElementById('weddingMusic') || new Audio()) : null;
+  var trackPlaying = false, sourcesExhausted = false;
   if (track) {
     track.preload = 'none';
     track.loop = true;
     track.volume = MUSIC_LEVEL;
-    track.src = config.musicFile;
+    if (config.musicStreamFile && track.canPlayType('audio/mp4; codecs="mp4a.40.2"')) {
+      var streamSource = document.createElement('source');
+      streamSource.type = 'audio/mp4';
+      streamSource.src = config.musicStreamFile;
+      track.appendChild(streamSource);
+      var originalSource = document.createElement('source');
+      originalSource.src = config.musicFile;
+      originalSource.addEventListener('error', function () {
+        sourcesExhausted = true;
+        setTrackPlaying(false);
+      });
+      track.appendChild(originalSource);
+    } else {
+      track.src = config.musicFile;
+    }
     track.addEventListener('playing', function () { setTrackPlaying(true); });
     ['pause', 'waiting', 'ended', 'error'].forEach(function (event) {
       track.addEventListener(event, function () { setTrackPlaying(false); });
@@ -221,11 +235,17 @@
     if (muted) return false;
     try {
       if (!track) return startMusicLoop();
-      if (!track.paused) return trackPlaying;
+      if (trackPlaying && !track.paused) return true;
+      if (track.error || sourcesExhausted || track.networkState === track.NETWORK_NO_SOURCE) {
+        sourcesExhausted = false;
+        track.load();
+      }
       var playback = track.play();
-      if (playback) playback.catch(function () {
+      if (playback) return playback.then(function () { return !muted && !track.paused; }, function () {
         if (track.paused) setTrackPlaying(false);
+        return false;
       });
+      // 旧版内核由 playing 事件通知真实播放状态。
       return trackPlaying;
     } catch (e) { return false; }
   }
@@ -268,20 +288,27 @@
       else localStorage.removeItem(muteKey);
     } catch (e) {}
     if (master) master.gain.value = muted ? 0 : 0.5;
-    if (muted) musicStop(); else musicStart();
+    if (muted) musicStop();
+    var started = !muted && musicStart();
     notifyMusicState();
+    return started;
+  }
+
+  function musicRequested() {
+    return !muted && (track ? !track.paused && !track.error && !sourcesExhausted : Boolean(musicSource));
   }
 
   function musicToggle() {
-    var playing = track ? !track.paused : Boolean(musicSource && ctx.state === 'running');
-    setMuted(playing);
-    return !playing;
+    var requested = musicRequested();
+    setMuted(requested);
+    return !requested;
   }
 
   global.Chip = {
     play: play, resume: resume,
     musicStart: musicStart, musicStop: musicStop, musicToggle: musicToggle, setMuted: setMuted,
     get muted() { return muted; },
+    get musicRequested() { return musicRequested(); },
     musicTitle: track ? (config.musicTitle || '配乐') : BGM.title,
     get musicOn() { return track ? trackPlaying && !track.paused : Boolean(musicSource && ctx.state === 'running'); }
   };

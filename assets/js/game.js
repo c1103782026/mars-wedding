@@ -50,9 +50,14 @@
      这样别人 clone 下来「打开就能看到完整画面」，不会满屏裂图。 */
   var IMG_BASE = 'assets/img/';
   function imgPath(rel) {
-    var versioned = rel.indexOf('/') === -1 || rel.indexOf('thumbs/') !== -1;
+    var versioned = rel.indexOf('/') === -1 || rel.indexOf('thumbs/') !== -1 || rel.indexOf('mobile/') === 0;
     var version = CFG.artVersion && versioned ? '?v=' + encodeURIComponent(CFG.artVersion) : '';
     return IMG_BASE + rel + version;
+  }
+
+  function displayImage(rel) {
+    var small = CFG.mobileImages && CFG.mobileImages[rel];
+    return imgPath(small && matchMedia('(max-width: 760px)').matches ? small : rel);
   }
 
   function pickImageBase(cb) {
@@ -73,10 +78,10 @@
   // 把 index.html 里的 data-img / data-bg 占位替换成真实路径
   function applyImages() {
     $$('img[data-img]').forEach(function (el) {
-      el.src = imgPath(el.getAttribute('data-img'));
+      el.src = displayImage(el.getAttribute('data-img'));
     });
     $$('[data-bg]').forEach(function (el) {
-      el.style.backgroundImage = "url('" + imgPath(el.getAttribute('data-bg')) + "')";
+      el.style.backgroundImage = "url('" + displayImage(el.getAttribute('data-bg')) + "')";
     });
     var og = document.querySelector('meta[property="og:image"]');
     if (og && !/^https?:\/\//i.test(og.content)) {
@@ -339,6 +344,7 @@
       if (active) b.setAttribute('aria-current', 'page');
       else b.removeAttribute('aria-current');
     });
+    if (scene === 'album' && imagePathsReady && !$('#inventory').firstElementChild) renderInventory();
     if (scene === 'board') renderBoard();
     if (scene === 'quest') renderRsvp();
     $('#hud').classList.add('show');
@@ -457,8 +463,7 @@
     if (hasPhotoAlbum) $('#albumHint').textContent = '点开合照即可翻页，看完 ' + ITEMS.length + ' 张可解锁小镇插画。';
     box.innerHTML = ITEMS.map(function (it, i) {
       var loading = it.thumb ? 'eager' : 'lazy';
-      var priority = it.thumb && state.scene !== 'album' ? 'low' : 'auto';
-      return '<button class="inv" type="button" data-i="' + i + '"><img loading="' + loading + '" fetchpriority="' + priority + '" decoding="async" src="' +
+      return '<button class="inv" type="button" data-i="' + i + '"><img loading="' + loading + '" decoding="async" src="' +
         esc(imgPath(it.thumb || it.img)) + '" alt=""><span class="inv-lab">' + esc(it.lab) + '</span></button>';
     }).join('') + HIDDEN_LIST.map(function () {
       return '<button class="inv bonus locked" type="button" disabled title="小镇插画尚未解锁">?</button>';
@@ -773,7 +778,7 @@
     var editing = Boolean(guestReply.confirmed);
     if (!sendingGuestReply) {
       $('#gOk').textContent = editing ? '保存修改' : '提交回执';
-      $('#guestReplyStatus').textContent = confirmingFirstReply ? '上次提交未确认，请先重试，确认后可以修改。' : '';
+      $('#guestReplyStatus').textContent = confirmingFirstReply ? '姓名和人数已保留，可以继续提交。' : '';
       if (!CFG.guestRsvpEndpoint) $('#guestReplyStatus').textContent = '在线回执尚未开放。';
     }
     $('#gOk').disabled = sendingGuestReply || !CFG.guestRsvpEndpoint;
@@ -832,7 +837,7 @@
       if (navigator.locks) await navigator.locks.request(guestReplyKey, send);
       else await send();
     } catch (e) {
-      status.textContent = '暂时未收到登记确认，请重试。';
+      status.textContent = '回执还未确认。姓名和人数已保留，可稍后再提交。';
     } finally {
       sendingGuestReply = false;
       button.disabled = false;
@@ -856,7 +861,7 @@
     if (pending && !prior && (pending.name !== name || pending.count !== count)) {
       $('#gName').value = pending.name;
       $('#gCount').value = pending.count;
-      status.textContent = '上次提交未确认，请先重试，确认后可以修改。';
+      status.textContent = '姓名和人数已保留，可以继续提交。';
       return;
     }
     if (!pending || pending.name !== name || pending.count !== count) {
@@ -877,45 +882,60 @@
     var payload = { name: name, count: count, requestId: pending.requestId };
     if (prior) payload.receipt = prior.receipt;
 
-    var controller = new AbortController();
-    var timeout = setTimeout(function () { controller.abort(); }, 18000);
-    try {
-      var response = await fetch(CFG.guestRsvpEndpoint, {
-        method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-        signal: controller.signal, cache: 'no-store'
-      });
-      if (response.status === 400) {
-        if (!prior && !navigator.locks) await reserveFirstReply(pending, true);
-        delete guestReply.pending;
-        keepGuestReply();
-        status.textContent = '请检查姓名和人数，修改后可重新提交。';
-        return;
-      }
-      if (!response.ok) throw new Error('unconfirmed');
-      var result = await response.json();
-      if (result.ok !== true || typeof result.receipt !== 'string' || !result.receipt) throw new Error('unconfirmed');
-      guestReply = { confirmed: { name: name, count: count, receipt: result.receipt } };
+    var receipt = await postGuestReply(payload);
+    if (!receipt) {
+      if (!prior && !navigator.locks) await reserveFirstReply(pending, true);
+      delete guestReply.pending;
       keepGuestReply();
-      if (!invitedGuest) {
-        try { localStorage.setItem('sdv-guest', name); } catch (e) {}
+      status.textContent = '请检查姓名和人数，修改后可重新提交。';
+      return;
+    }
+    guestReply = { confirmed: { name: name, count: count, receipt: receipt } };
+    keepGuestReply();
+    if (!invitedGuest) {
+      try { localStorage.setItem('sdv-guest', name); } catch (e) {}
+    }
+    $('#guestName').textContent = name;
+    $('#guestButtonText').textContent = '修改出席信息';
+    if ($('#modalBody > #guestReply')) closeModal();
+    toast('已登记 ' + count + ' 人，婚礼见！', '💌');
+    if (!prior) achieve('专属请柬');
+  }
+
+  async function postGuestReply(payload) {
+    var body = JSON.stringify(payload);
+    for (var attempt = 0; ; attempt++) {
+      var controller = new AbortController();
+      var timeout = setTimeout(function () { controller.abort(); }, 12500);
+      var response = null;
+      try {
+        response = await fetch(CFG.guestRsvpEndpoint, {
+          method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer',
+          headers: { 'Content-Type': 'application/json' }, body: body,
+          signal: controller.signal, cache: 'no-store'
+        });
+        if (response.status === 400) return null;
+        if (response.ok) {
+          var result = await response.json();
+          if (result.ok === true && typeof result.receipt === 'string' && result.receipt) return result.receipt;
+        }
+      } catch (error) {
+        if (navigator.onLine === false) throw error;
+      } finally {
+        clearTimeout(timeout);
       }
-      $('#guestName').textContent = name;
-      $('#guestButtonText').textContent = '修改出席信息';
-      if ($('#modalBody > #guestReply')) closeModal();
-      toast('已登记 ' + count + ' 人，婚礼见！', '💌');
-      if (!prior) achieve('专属请柬');
-    } finally {
-      clearTimeout(timeout);
+      var permanent = response && response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429;
+      if (permanent || attempt === 2) throw new Error('unconfirmed');
+      await new Promise(function (resolve) { setTimeout(resolve, 500 * Math.pow(2, attempt) + Math.random() * 600); });
     }
   }
 
   function showMusicState() {
     var button = $('#btnMusic');
-    var playing = Chip.musicOn;
-    button.classList.toggle('off', !playing);
-    button.setAttribute('aria-pressed', String(playing));
-    button.title = playing ? '静音' : '播放背景音乐';
+    var requested = Chip.musicRequested;
+    button.classList.toggle('off', !requested);
+    button.setAttribute('aria-pressed', String(requested));
+    button.title = !requested ? '播放背景音乐' : Chip.musicOn ? '静音' : '音乐缓冲中，点按静音';
     button.setAttribute('aria-label', button.title + ' · ' + Chip.musicTitle);
   }
 
@@ -991,7 +1011,7 @@
     $('#btnNight').addEventListener('click', function () { toggleNight(); Chip.play('click'); });
     global.addEventListener('weddingmusicchange', showMusicState);
     $('#btnMusic').addEventListener('click', function () {
-      Chip.setMuted(Chip.musicOn);
+      Chip.musicToggle();
     });
     // 摇杆开关（移动端）：召唤/收起像素小人与方向键
     $('#btnPad').addEventListener('click', function () {
@@ -1091,13 +1111,12 @@
       function resumeOnReturn() {
         if (document.hidden) return;
         refreshTime();
-        if ($('#musicPrompt').hidden) Chip.musicStart();
+        if (entered && !Chip.muted) Chip.musicStart();
       }
       refreshTime();
       setInterval(refreshTime, 1000);
       addEventListener('pageshow', resumeOnReturn);
       document.addEventListener('visibilitychange', resumeOnReturn);
-      document.addEventListener('WeixinJSBridgeReady', resumeOnReturn);
       injectPersonalInfo();
 
       state.touch = matchMedia('(hover:none)').matches || 'ontouchstart' in window || innerWidth < 720;
@@ -1109,38 +1128,83 @@
     go(location.hash.slice(1), true);
   }
 
+  var entered = false, imagePathsReady = false;
   function boot() {
     var splash = $('#boot'), entry = $('#musicPrompt'), game = $('#game');
-    var imagesReady = new Promise(pickImageBase).then(applyImages);
-    var started = false;
-    function initApp() {
-      if (started) return;
-      started = true;
-      startGame();
-      imagesReady.then(renderInventory);
+    var playButton = $('#musicPlay'), feedback = $('#musicEntryStatus');
+    var waiting = false, waitTimer, attempt = 0;
+    // 兼容尚未实现 inert 的微信内核。
+    function blockEarlyInteraction(event) {
+      if (entered) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.type === 'focusin') (playButton.disabled ? $('#musicMute') : playButton).focus();
     }
-    function enter(muted) {
-      if (entry.hidden) return;
+    if (!('inert' in game)) {
+      game.addEventListener('click', blockEarlyInteraction, true);
+      game.addEventListener('focusin', blockEarlyInteraction, true);
+    }
+    pickImageBase(function () {
+      applyImages();
+      imagePathsReady = true;
+      if (state.scene === 'album' && !$('#inventory').firstElementChild) renderInventory();
+    });
+
+    function finishEntry() {
+      if (entered) return;
+      entered = true;
+      waiting = false;
+      clearTimeout(waitTimer);
+      global.removeEventListener('weddingmusicchange', enterWhenPlaying);
+      document.removeEventListener('WeixinJSBridgeReady', retryInWeChat);
       entry.hidden = true;
-      initApp();
-      // 在本次点击内请求播放，保留微信给予的用户激活。
-      Chip.setMuted(muted);
+      game.removeAttribute('inert');
+      game.removeAttribute('aria-hidden');
       game.focus();
     }
-    $('#musicPlay').addEventListener('click', function () { enter(false); });
-    $('#musicMute').addEventListener('click', function () { enter(true); });
+    function enterWhenPlaying() {
+      if (waiting && Chip.musicOn) finishEntry();
+    }
+    function retryInWeChat() {
+      if (waiting && !Chip.muted) Chip.musicStart();
+    }
+    function offerRetry() {
+      if (entered || !waiting) return;
+      clearTimeout(waitTimer);
+      playButton.disabled = false;
+      feedback.textContent = '音乐还没响，可以再点播放或静音进入。';
+    }
+    playButton.addEventListener('click', function () {
+      var thisAttempt = ++attempt;
+      waiting = true;
+      playButton.disabled = true;
+      feedback.hidden = false;
+      feedback.textContent = '正在载入音乐…';
+      clearTimeout(waitTimer);
+      waitTimer = setTimeout(offerRetry, 6500);
+      // 必须在真实点击的调用栈内请求媒体播放。
+      Promise.resolve(Chip.setMuted(false)).then(function (started) {
+        if (thisAttempt !== attempt || entered) return;
+        if (started) enterWhenPlaying();
+        else if (waiting && !entered && global.WeixinJSBridge && typeof global.WeixinJSBridge.invoke === 'function') {
+          // 旧版微信可能要等原生桥就绪后才允许当前页面播放。
+          try { global.WeixinJSBridge.invoke('getNetworkType', {}, retryInWeChat); }
+          catch (e) { offerRetry(); }
+        } else offerRetry();
+      });
+    });
+    $('#musicMute').addEventListener('click', function () { waiting = false; Chip.setMuted(true); finishEntry(); });
+    global.addEventListener('weddingmusicchange', enterWhenPlaying);
+    document.addEventListener('WeixinJSBridgeReady', retryInWeChat);
 
     function startIntro() {
       if (document.hidden) return;
       document.removeEventListener('visibilitychange', startIntro);
       removeEventListener('pageshow', startIntro);
-      initApp();
-      setTimeout(function () {
-        entry.hidden = false;
-        splash.classList.add('hide');
-        setTimeout(function () { splash.hidden = true; }, 700);
-        $(Chip.muted ? '#musicMute' : '#musicPlay').focus();
-      }, 2200);
+      startGame();
+      splash.hidden = true;
+      entry.hidden = false;
+      $(Chip.muted ? '#musicMute' : '#musicPlay').focus();
     }
     document.addEventListener('visibilitychange', startIntro);
     addEventListener('pageshow', startIntro);

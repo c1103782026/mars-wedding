@@ -21,10 +21,7 @@
 <meta property="og:image:alt" content="火星镇婚礼花拱门下的一对像素新人" />
 <link rel="apple-touch-icon" href="assets/img/share-cover.jpg" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath fill='%23d9453b' d='M1 1h2v1H1zM6 1h2v1H6zM1 2h8v3H1zM2 5h6v1H2zM3 6h4v1H3zM4 7h2v1H4z'/%3E%3C/svg%3E" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-<link rel="stylesheet" href="assets/css/style.css?v=365ec2e5" />
+<link rel="stylesheet" href="assets/css/style.css?v=e6b7ad04" />
 </head>
 <body class="season-spring">
 
@@ -45,11 +42,12 @@
       <button type="button" class="wood-btn" id="musicPlay"><span aria-hidden="true">♪</span>播放音乐</button>
       <button type="button" class="entry-quiet" id="musicMute">静音浏览</button>
     </div>
+    <p id="musicEntryStatus" role="status" hidden></p>
   </div>
 </section>
 
 <!-- ============ 游戏机身 ============ -->
-<div id="game" class="game" tabindex="-1">
+<div id="game" class="game" tabindex="-1" inert aria-hidden="true">
 
   <!-- 全局特效画布（花瓣 / 点击粒子 / 撒花） -->
   <canvas id="fx-canvas" class="fx-canvas"></canvas>
@@ -343,11 +341,12 @@
 </div>
 
 <!-- 请柬配置随网页公开，只填写宾客可见的信息。 -->
-<script src="assets/js/config.js?v=e9d4039a"></script>
+<audio id="weddingMusic" preload="none" playsinline webkit-playsinline loop></audio>
+<script src="assets/js/config.js?v=f7386a3a"></script>
 <script src="assets/js/icons.js?v=0f231e7f"></script>
-<script src="assets/js/audio.js?v=9ddbf33f"></script>
+<script src="assets/js/audio.js?v=3434d011"></script>
 <script src="assets/js/fx.js?v=be7ff692"></script>
-<script src="assets/js/player.js?v=29104a9d"></script>
-<script src="assets/js/game.js?v=9e91fd2b"></script>
+<script src="assets/js/player.js?v=c19d78ed"></script>
+<script src="assets/js/game.js?v=a52a79e2"></script>
 </body>
 </html>
