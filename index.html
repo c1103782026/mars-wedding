@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-<link rel="stylesheet" href="assets/css/style.css?v=f6e443d9" />
+<link rel="stylesheet" href="assets/css/style.css?v=365ec2e5" />
 </head>
 <body class="season-spring">
 
@@ -135,8 +135,7 @@
         </div>
 
         <div class="btn-row">
-          <button class="wood-btn sm" id="btnGuest"><span class="ico" data-icon="note"></span>写下我的名字</button>
-          <a class="wood-btn sm" id="guestFormLink" rel="noreferrer" hidden><span class="ico" data-icon="note"></span>填写姓名和人数</a>
+          <button type="button" class="wood-btn sm" id="btnGuest"><span class="ico" data-icon="note"></span><span id="guestButtonText">填写姓名和人数</span></button>
           <button class="wood-btn sm" data-go="quest"><span class="ico" data-icon="calendar"></span>查看婚礼详情 ▶</button>
         </div>
       </div>
@@ -271,6 +270,14 @@
   </nav>
 
   <div id="panelStash" hidden>
+    <form id="guestReply" class="guest-reply" data-modal-panel>
+      <label for="gName">姓名</label>
+      <input id="gName" class="pix-input" type="text" autocomplete="name" maxlength="48" required />
+      <label for="gCount">出席人数（含本人）</label>
+      <input id="gCount" class="pix-input" type="number" inputmode="numeric" min="1" step="1" value="1" required />
+      <p id="guestReplyStatus" role="status" aria-live="polite"></p>
+      <button type="submit" class="wood-btn sm" id="gOk">提交回执</button>
+    </form>
     <div class="fish-panel" id="fishGame" data-modal-panel>
           <p class="tips">点一下抛竿，光标进入绿色区域时再点一下收杆。钓到三条鱼，就能收下一份祝福。</p>
           <div class="fish-bar" id="fishBar">
@@ -336,11 +343,11 @@
 </div>
 
 <!-- 请柬配置随网页公开，只填写宾客可见的信息。 -->
-<script src="assets/js/config.js?v=c2a8ce67"></script>
+<script src="assets/js/config.js?v=e9d4039a"></script>
 <script src="assets/js/icons.js?v=0f231e7f"></script>
 <script src="assets/js/audio.js?v=9ddbf33f"></script>
 <script src="assets/js/fx.js?v=be7ff692"></script>
 <script src="assets/js/player.js?v=29104a9d"></script>
-<script src="assets/js/game.js?v=9799c322"></script>
+<script src="assets/js/game.js?v=9e91fd2b"></script>
 </body>
 </html>

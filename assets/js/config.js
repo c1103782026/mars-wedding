@@ -1,6 +1,6 @@
 /* ============================================================
    婚礼请柬公开配置，宾客可随网页读取。
-   guestFormUrl 填飞书表单的填写链接。名单管理链接由新人私下保存。
+   guestRsvpEndpoint 填请柬回执服务地址。飞书凭证保存在服务端。
    ============================================================ */
 (function (global) {
   'use strict';
@@ -18,7 +18,7 @@
     parkingText: '',                  // 停车提示，如 '开车宾客请导航至：XX 停车场'
     hallText: '元旦婚礼 · 中午 12:00',
     onlineReplies: false,
-    guestFormUrl: 'https://my.feishu.cn/share/base/form/shrcnUDphjv0bnLniK5gcpcGC4b',
+    guestRsvpEndpoint: 'https://mars-wedding-rsvp.pages.dev/api/guest-rsvp',
     imageBase: 'assets/img/',
     musicFile: 'assets/audio/flowers-first-half.mp3',
     musicTitle: '《小镇里的花》· 婚礼器乐（前半首）',

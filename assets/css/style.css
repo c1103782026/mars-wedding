@@ -567,6 +567,13 @@ body.pad-on .dpad.show{display:flex}
 .gal-btn:hover{background:var(--paper-3)}
 .modal-body .pix-input{margin-bottom:10px}
 .modal-body .wood-btn{margin:0 auto}
+.guest-reply{display:grid;gap:6px}
+.guest-reply label{font-weight:700}
+.guest-reply .pix-input{font-size:16px;margin:0 0 4px}
+.guest-reply [role=status]{margin:0;color:var(--wood-dark);font-size:13px}
+.guest-reply [role=status]:empty{display:none}
+.guest-reply .wood-btn{justify-content:center;margin:4px 0 0;min-height:44px}
+.guest-reply .wood-btn:disabled{opacity:.7;cursor:wait}
 .bless{font-size:17px;line-height:2;font-weight:700;color:var(--wood-dark);text-align:center;padding:18px 6px}
 
 /* Toast */
