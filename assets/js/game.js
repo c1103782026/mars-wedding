@@ -758,6 +758,7 @@
   function bind() {
     // 章节跳转
     document.addEventListener('click', function (e) {
+      if (!$('#musicPrompt').hidden || !$('#boot').hidden) return;
       if (e.target.closest('.modal') || e.target.closest('input,textarea,select')) return;
       var goEl = e.target.closest('[data-go]');
       if (goEl) { go(goEl.dataset.go); return; }
@@ -767,7 +768,7 @@
 
     // 全局点击特效
     document.addEventListener('pointerdown', function (e) {
-      if (e.target.closest('#btnMusic')) return;
+      if (!$('#musicPrompt').hidden || !$('#boot').hidden || e.target.closest('#musicPrompt, #btnMusic')) return;
       Chip.resume();
       // 弹窗 / 表单内：不播点击音、不放粒子，避免误触其它功能、干扰手机号输入
       if (e.target.closest('.modal') || e.target.closest('input,textarea,select,label')) return;
@@ -799,6 +800,7 @@
 
     // 键盘
     addEventListener('keydown', function (e) {
+      if (!$('#musicPrompt').hidden || !$('#boot').hidden) return;
       if (e.key === 'Escape') { closeModal(); $('#dialogue').classList.remove('show'); return; }
       // 输入框内或弹窗打开时，禁用数字/字母快捷键，避免输手机号误触功能栏
       if (e.target.closest('input,textarea,select') || $('#modal').classList.contains('show')) return;
@@ -920,7 +922,7 @@
       function resumeOnReturn() {
         if (document.hidden) return;
         refreshTime();
-        Chip.musicStart();
+        if ($('#musicPrompt').hidden) Chip.musicStart();
       }
       refreshTime();
       setInterval(refreshTime, 1000);
@@ -941,14 +943,19 @@
   function boot() {
     var splash = $('#boot'), entry = $('#musicPrompt'), game = $('#game');
     var imagesReady = new Promise(pickImageBase).then(applyImages);
+    var started = false;
+    function initApp() {
+      if (started) return;
+      started = true;
+      startGame();
+      imagesReady.then(renderInventory);
+    }
     function enter(muted) {
       if (entry.hidden) return;
       entry.hidden = true;
-      game.hidden = false;
+      initApp();
       // 在本次点击内请求播放，保留微信给予的用户激活。
       Chip.setMuted(muted);
-      startGame();
-      imagesReady.then(renderInventory);
       game.focus();
     }
     $('#musicPlay').addEventListener('click', function () { enter(false); });
@@ -958,6 +965,7 @@
       if (document.hidden) return;
       document.removeEventListener('visibilitychange', startIntro);
       removeEventListener('pageshow', startIntro);
+      initApp();
       setTimeout(function () {
         entry.hidden = false;
         splash.classList.add('hide');
