@@ -1,13 +1,6 @@
 /* ============================================================
-   婚礼信息配置 · 模板（占位内容，可安全提交到公开仓库）
-   ------------------------------------------------------------
-   使用方法：
-     1. 复制本文件为同目录下的 config.js
-        cp assets/js/config.example.js assets/js/config.js
-     2. 打开 config.js，把下面的占位值换成你自己的信息
-     3. config.js 已在 .gitignore 中，不会被提交 —— 你的隐私不会外泄
-
-   字段说明见注释；留空的字段会自动隐藏对应文案。
+   婚礼请柬公开配置，宾客可随网页读取。
+   guestFormUrl 填飞书表单的填写链接。名单管理链接由新人私下保存。
    ============================================================ */
 (function (global) {
   'use strict';
@@ -25,6 +18,7 @@
     parkingText: '',                  // 停车提示，如 '开车宾客请导航至：XX 停车场'
     hallText: '元旦婚礼 · 中午 12:00',
     onlineReplies: false,
+    guestFormUrl: 'https://my.feishu.cn/share/base/form/shrcnUDphjv0bnLniK5gcpcGC4b',
     imageBase: 'assets/img/',
     musicFile: 'assets/audio/flowers-first-half.mp3',
     musicTitle: '《小镇里的花》· 婚礼器乐（前半首）',

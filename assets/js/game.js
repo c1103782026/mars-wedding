@@ -6,10 +6,7 @@
   'use strict';
 
   /* ---------------- 配置 ----------------
-     真实姓名 / 酒店 / 地址 / 日期统一放在 assets/js/config.js
-     （该文件已在 .gitignore 中，不会进 Git 仓库）。
-     若没有 config.js（例如刚 clone 的模板仓库），用下面的占位值兜底，
-     保证仓库开箱可跑、且不含任何真实个人信息。 */
+     assets/js/config.js 随请柬公开。模板缺少个人配置时使用以下示例值。 */
   var CFG = global.SDW_CONFIG || {
     groom: '新郎',
     bride: '新娘',
@@ -48,8 +45,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
   /* ---------------- 图片路径：真图优先，缺失时自动回退示例图 ----------------
-     真实照片放 assets/img/（含肖像，不进 Git 仓库）；
-     仓库自带一套同名的示例图 assets/img.example/。
+     定制照片放 assets/img/，模板示例图放 assets/img.example/。
      启动时探测一次：有真图用真图，没有就自动切示例图 ——
      这样别人 clone 下来「打开就能看到完整画面」，不会满屏裂图。 */
   var IMG_BASE = 'assets/img/';
@@ -1015,6 +1011,12 @@
     });
     $$('[data-time-text]').forEach(function (el) { el.textContent = WEDDING_TIME; });
     $$('[data-address]').forEach(function (el) { el.textContent = CFG.address; });
+    if (CFG.guestFormUrl) {
+      var formLink = $('#guestFormLink');
+      formLink.href = CFG.guestFormUrl;
+      formLink.hidden = false;
+      $('#btnGuest').hidden = true;
+    }
     $('#btnGuestbook').hidden = CFG.onlineReplies === false;
     if (CFG.onlineReplies === false) $('#btnRsvp').hidden = true;
     var t = CFG.groom + '❤️' + CFG.bride + '的婚礼邀请';
