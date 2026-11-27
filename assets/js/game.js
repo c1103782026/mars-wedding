@@ -82,7 +82,7 @@
       el.style.backgroundImage = "url('" + imgPath(el.getAttribute('data-bg')) + "')";
     });
     var og = document.querySelector('meta[property="og:image"]');
-    if (og) {
+    if (og && !/^https?:\/\//i.test(og.content)) {
       og.setAttribute('content', new URL(imgPath('wedding.jpg'), document.baseURI).href);
     }
   }
@@ -1010,11 +1010,12 @@
     $$('[data-address]').forEach(function (el) { el.textContent = CFG.address; });
     $('#btnGuestbook').hidden = CFG.onlineReplies === false;
     if (CFG.onlineReplies === false) $('#btnRsvp').hidden = true;
-    var t = '婚礼请柬 · ' + CFG.groom + ' ❤ ' + CFG.bride;
+    var t = CFG.groom + '❤️' + CFG.bride + '的婚礼邀请';
+    var desc = CFG.dateText + '，' + WEDDING_TIME + '。我们在' + CFG.place + '等你来喝喜酒。';
     document.title = t;
-    var m = $('#metaDesc'); if (m) m.setAttribute('content', CFG.groom + ' & ' + CFG.bride + ' 婚礼邀请 · ' + CFG.dateText + ' · ' + WEDDING_TIME + ' · ' + CFG.place);
+    var m = $('#metaDesc'); if (m) m.setAttribute('content', desc);
     m = $('#ogTitle'); if (m) m.setAttribute('content', t);
-    m = $('#ogDesc'); if (m) m.setAttribute('content', CFG.groom + ' & ' + CFG.bride + ' 婚礼邀请 · ' + CFG.dateText + ' · ' + CFG.place);
+    m = $('#ogDesc'); if (m) m.setAttribute('content', desc);
   }
 
   global.Game = { go: go, back: back, toast: toast, say: say, modal: modal, state: state };
