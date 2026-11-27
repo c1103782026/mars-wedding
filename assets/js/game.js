@@ -752,7 +752,6 @@
     button.setAttribute('aria-pressed', String(playing));
     button.title = playing ? '静音' : '播放背景音乐';
     button.setAttribute('aria-label', button.title + ' · ' + Chip.musicTitle);
-    $('#musicPrompt').hidden = Chip.muted || playing;
   }
 
   /* ---------------- 绑定 ---------------- */
@@ -768,7 +767,7 @@
 
     // 全局点击特效
     document.addEventListener('pointerdown', function (e) {
-      if (e.target.closest('#musicPrompt, #btnMusic')) return;
+      if (e.target.closest('#btnMusic')) return;
       Chip.resume();
       // 弹窗 / 表单内：不播点击音、不放粒子，避免误触其它功能、干扰手机号输入
       if (e.target.closest('.modal') || e.target.closest('input,textarea,select,label')) return;
@@ -808,7 +807,7 @@
         if (slot) slot.click();
         return;
       }
-      if (e.key === ' ' && e.target.closest('#btnMusic, #musicPrompt')) return;
+      if (e.key === ' ' && e.target.closest('#btnMusic')) return;
       if (e.key === ' ') {
         e.preventDefault();
         if ($('#dialogue').classList.contains('show')) { dlgAdvance(); return; }
@@ -827,8 +826,6 @@
     $('#btnMusic').addEventListener('click', function () {
       Chip.setMuted(Chip.musicOn);
     });
-    $('#musicPlay').addEventListener('click', function () { Chip.setMuted(false); });
-    $('#musicMute').addEventListener('click', function () { Chip.setMuted(true); });
     // 摇杆开关（移动端）：召唤/收起像素小人与方向键
     $('#btnPad').addEventListener('click', function () {
       var on = document.body.classList.toggle('pad-on');
@@ -898,106 +895,81 @@
   }
 
   /* ---------------- 启动 ---------------- */
-  function boot() {
-    // 先把事件绑定好：即便后续初始化出错，导航/关闭等交互仍可用（不受可见性影响）
+  function startGame() {
     try { bind(); } catch (e) { console.error('[wedding] bind 出错：', e); }
+    showMusicState();
+    loadState();
+    $('#hudGold').textContent = state.gold;
+    try {
+      PixIcon.mount($('#game'));
+      FX.start($('#fx-canvas'));
+      // 游戏中的春季从三月开始，开场跟随婚礼月份。
+      var monthsSinceMarch = (WEDDING_LOCAL.getUTCMonth() + 10) % 12;
+      setSeason(Math.floor(monthsSinceMarch / 3), true);
+      renderBoard(); renderCalendar();
+      Player.start();
 
-    // 真正启动：初始化 + 隐藏开场遮罩。仅在页面真正可见时执行，
-    // 避开微信后台预渲染（hidden 时 innerWidth=0 / requestAnimationFrame 不跑 / setTimeout 异常）
-    // 导致进度条被吃掉或画布 0 尺寸的问题。
-    var started = false;
-    function start() {
-      if (started) return;
-      started = true;
-
-      tryDefaultMusic();
-      loadState();
-      try { $('#hudGold').textContent = state.gold; } catch (e) {}
-
-      var isTouch = matchMedia('(hover:none)').matches || 'ontouchstart' in window || innerWidth < 720;
-      try {
-        PixIcon.mount(document);
-        FX.start($('#fx-canvas'));
-        // 游戏中的春季从三月开始，开场跟随婚礼月份。
-        var monthsSinceMarch = (WEDDING_LOCAL.getUTCMonth() + 10) % 12;
-        setSeason(Math.floor(monthsSinceMarch / 3), true);
-        // 先探测图片目录（真图 → 仓库示例图），再渲染依赖图片的部分；
-        // 探测只需几十毫秒，此时开机遮罩还在，用户无感知。
-        pickImageBase(function () { applyImages(); renderInventory(); });
-        renderBoard(); renderCalendar();
-        Player.start();
-
-        // 恢复名字 / URL 参数
-        var q = new URLSearchParams(location.search).get('to');
-        var saved = null;
-        try { saved = localStorage.getItem('sdv-guest'); } catch (e) { }
-        if (q || saved) $('#guestName').textContent = q || saved;
-
-        function refreshTime() {
-          tickCountdown();
-          tickClock();
-        }
-        refreshTime();
-        setInterval(refreshTime, 1000);
-        addEventListener('pageshow', refreshTime);
-        document.addEventListener('visibilitychange', function () {
-          if (document.visibilityState === 'visible') {
-            refreshTime();
-            tryDefaultMusic();
-          }
-        });
-        injectPersonalInfo();
-
-        state.touch = isTouch;
-        Player.enable(false);
-        $('#dpad').classList.add('show');
-
-      } catch (e) {
-        console.error('[wedding] boot 初始化出错（已兜底继续）：', e);
+      var q = new URLSearchParams(location.search).get('to');
+      var saved = null;
+      try { saved = localStorage.getItem('sdv-guest'); } catch (e) {}
+      if (q || saved) $('#guestName').textContent = q || saved;
+      function refreshTime() {
+        tickCountdown();
+        tickClock();
       }
+      function resumeOnReturn() {
+        if (document.hidden) return;
+        refreshTime();
+        Chip.musicStart();
+      }
+      refreshTime();
+      setInterval(refreshTime, 1000);
+      addEventListener('pageshow', resumeOnReturn);
+      document.addEventListener('visibilitychange', resumeOnReturn);
+      document.addEventListener('WeixinJSBridgeReady', resumeOnReturn);
+      injectPersonalInfo();
 
-      // 无论如何都要隐藏开场遮罩，避免卡在进度条页面
+      state.touch = matchMedia('(hover:none)').matches || 'ontouchstart' in window || innerWidth < 720;
+      Player.enable(false);
+      $('#dpad').classList.add('show');
+    } catch (e) {
+      console.error('[wedding] boot 初始化出错（已兜底继续）：', e);
+    }
+    go(location.hash.slice(1), true);
+  }
+
+  function boot() {
+    var splash = $('#boot'), entry = $('#musicPrompt'), game = $('#game');
+    var imagesReady = new Promise(pickImageBase).then(applyImages);
+    function enter(muted) {
+      if (entry.hidden) return;
+      entry.hidden = true;
+      game.hidden = false;
+      // 在本次点击内请求播放，保留微信给予的用户激活。
+      Chip.setMuted(muted);
+      startGame();
+      imagesReady.then(renderInventory);
+      game.focus();
+    }
+    $('#musicPlay').addEventListener('click', function () { enter(false); });
+    $('#musicMute').addEventListener('click', function () { enter(true); });
+
+    function startIntro() {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', startIntro);
+      removeEventListener('pageshow', startIntro);
       setTimeout(function () {
-        try {
-          var b = $('#boot');
-          if (b) { b.classList.add('hide'); setTimeout(function () { if (b) b.style.display = 'none'; }, 700); }
-          go(location.hash.slice(1), true);
-        } catch (e2) {
-          console.error('[wedding] 场景跳转出错（强制显示页面）：', e2);
-          var b2 = $('#boot'); if (b2) b2.style.display = 'none';
-        }
-
+        entry.hidden = false;
+        splash.classList.add('hide');
+        setTimeout(function () { splash.hidden = true; }, 700);
+        $(Chip.muted ? '#musicMute' : '#musicPlay').focus();
       }, 2200);
     }
+    document.addEventListener('visibilitychange', startIntro);
+    addEventListener('pageshow', startIntro);
+    startIntro();
 
-    showMusicState();
-    function tryDefaultMusic() {
-      if (document.hidden || Chip.muted || Chip.musicOn) return;
-      Chip.musicStart();
-      showMusicState();
-    }
-    function startMusicOnGesture(e) {
-      if (!e.isTrusted) return;
-      if (e.type === 'keydown' && (e.altKey || e.metaKey || e.ctrlKey || ['Tab', 'Shift', 'Alt', 'Meta', 'Control'].indexOf(e.key) !== -1)) return;
-      if (e.target.closest('#btnMusic, #musicPrompt') || (e.type === 'keydown' && e.key.toLowerCase() === 'm')) return;
-      tryDefaultMusic();
-    }
-    document.addEventListener('WeixinJSBridgeReady', tryDefaultMusic);
-    addEventListener('click', startMusicOnGesture, true);
-    addEventListener('keydown', startMusicOnGesture, true);
-
-    // 关键：仅在页面真正可见时才启动 boot。
-    // 微信后台预渲染/冷启时为 hidden，需等 visibilitychange 变 visible 再跑；
-    // pageshow(persisted) 覆盖 bfcache 恢复；3s 兜底避免极端情况永久不启动。
-    if (document.visibilityState === 'visible') {
-      start();
-    } else {
-      document.addEventListener('visibilitychange', function () {
-        if (document.visibilityState === 'visible') start();
-      });
-      setTimeout(function () { if (document.visibilityState === 'visible') start(); }, 3000);
-    }
-    addEventListener('pageshow', function (e) { if (e.persisted) start(); });
+    PixIcon.mount(entry);
   }
 
   function injectPersonalInfo() {

@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-<link rel="stylesheet" href="assets/css/style.css?v=21ce3a34" />
+<link rel="stylesheet" href="assets/css/style.css?v=560f9205" />
 </head>
 <body class="season-spring">
 
@@ -37,8 +37,20 @@
   </div>
 </div>
 
+<section id="musicPrompt" class="music-entry" aria-labelledby="musicEntryTitle" hidden>
+  <div class="entry-town" data-bg="town.jpg" aria-hidden="true"></div>
+  <div class="entry-card panel">
+    <span class="ico ico-lg" data-icon="envelope" aria-hidden="true"></span>
+    <h1 id="musicEntryTitle">火星镇婚礼请柬</h1>
+    <div class="entry-actions">
+      <button type="button" class="wood-btn" id="musicPlay"><span aria-hidden="true">♪</span>播放音乐</button>
+      <button type="button" class="entry-quiet" id="musicMute">静音浏览</button>
+    </div>
+  </div>
+</section>
+
 <!-- ============ 游戏机身 ============ -->
-<div id="game" class="game">
+<div id="game" class="game" tabindex="-1" hidden>
 
   <!-- 全局特效画布（花瓣 / 点击粒子 / 撒花） -->
   <canvas id="fx-canvas" class="fx-canvas"></canvas>
@@ -247,10 +259,6 @@
       <button class="mini-btn off" id="btnPad" title="召唤/收起摇杆">🕹</button>
       <button class="mini-btn" id="btnFull" title="全屏">⛶</button>
     </div>
-    <div class="music-prompt panel-mini" id="musicPrompt" role="group" aria-label="背景音乐" hidden>
-      <button type="button" id="musicPlay">♪ 播放音乐</button>
-      <button type="button" id="musicMute">静音浏览</button>
-    </div>
   </div>
 
   <!-- ---------- 工具栏 / 章节切换 ---------- -->
@@ -333,6 +341,6 @@
 <script src="assets/js/audio.js?v=9ddbf33f"></script>
 <script src="assets/js/fx.js?v=be7ff692"></script>
 <script src="assets/js/player.js?v=29104a9d"></script>
-<script src="assets/js/game.js?v=f173538b"></script>
+<script src="assets/js/game.js?v=264147df"></script>
 </body>
 </html>
