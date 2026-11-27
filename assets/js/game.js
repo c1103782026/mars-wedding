@@ -54,7 +54,8 @@
      这样别人 clone 下来「打开就能看到完整画面」，不会满屏裂图。 */
   var IMG_BASE = 'assets/img/';
   function imgPath(rel) {
-    var version = CFG.artVersion && rel.indexOf('/') === -1 ? '?v=' + encodeURIComponent(CFG.artVersion) : '';
+    var versioned = rel.indexOf('/') === -1 || rel.indexOf('thumbs/') !== -1;
+    var version = CFG.artVersion && versioned ? '?v=' + encodeURIComponent(CFG.artVersion) : '';
     return IMG_BASE + rel + version;
   }
 
@@ -281,15 +282,27 @@
       '<button class="gal-btn gal-prev" type="button" aria-label="上一张">◀</button>' +
       '<button class="gal-btn gal-next" type="button" aria-label="下一张">▶</button>' +
       '</div>';
-    var photo = $('.gal img', body);
+    var gallery = $('.gal', body);
 
     function paint() {
       var it = list[cur];
       if (!it) return;
       if (opts.onView) opts.onView(cur);
       $('#modalTitle').textContent = it.lab + ' · ' + (cur + 1) + ' / ' + list.length;
+      var photo = new Image();
       photo.alt = it.lab;
-      photo.classList.toggle('wedding-photo', Boolean(it.thumb));
+      photo.classList.toggle('wedding-photo', hasPhotoAlbum && list === ITEMS);
+      photo.decoding = 'async';
+      var previous = $('img', gallery);
+      if (it.thumb) {
+        var preview = photo.cloneNode(false);
+        preview.src = imgPath(it.thumb);
+        previous.replaceWith(preview);
+        // 每张大图只替换自己的预览，快速翻页时迟到的图片不会盖住当前照片。
+        photo.onload = function () { preview.replaceWith(photo); };
+      } else {
+        previous.replaceWith(photo);
+      }
       photo.src = imgPath(it.img);
     }
     $('.gal-prev', body).addEventListener('click', function () {
@@ -418,6 +431,7 @@
     { img: 'wedding.jpg', lab: '隐藏结局' },
     { img: 'thanks.jpg', lab: '玫瑰时刻' }
   ];
+  if (hasPhotoAlbum) HIDDEN_LIST.forEach(function (it) { it.thumb = 'thumbs/' + it.img; });
   // 查看一张图鉴：累计已查看、给金币，集齐则解锁隐藏图片
   function itemKey(i) { return hasPhotoAlbum ? ITEMS[i].img : i; }
   function viewedAllItems() {
@@ -437,7 +451,7 @@
       l.classList.remove('locked');
       l.disabled = false;
       l.removeAttribute('title');
-      l.innerHTML = '<img src="' + imgPath(h.img) + '" alt=""><span class="inv-lab">' + h.lab + '</span>';
+      l.innerHTML = '<img loading="lazy" decoding="async" src="' + imgPath(h.thumb || h.img) + '" alt=""><span class="inv-lab">' + h.lab + '</span>';
       l.addEventListener('click', function () { albumModal(HIDDEN_LIST, k); });
     });
   }
@@ -446,7 +460,9 @@
     box.classList.toggle('photo-album', hasPhotoAlbum);
     if (hasPhotoAlbum) $('#albumHint').textContent = '点开合照即可翻页，看完 ' + ITEMS.length + ' 张可解锁小镇插画。';
     box.innerHTML = ITEMS.map(function (it, i) {
-      return '<button class="inv" type="button" data-i="' + i + '"><img loading="lazy" decoding="async" src="' +
+      var loading = it.thumb ? 'eager' : 'lazy';
+      var priority = it.thumb && state.scene !== 'album' ? 'low' : 'auto';
+      return '<button class="inv" type="button" data-i="' + i + '"><img loading="' + loading + '" fetchpriority="' + priority + '" decoding="async" src="' +
         esc(imgPath(it.thumb || it.img)) + '" alt=""><span class="inv-lab">' + esc(it.lab) + '</span></button>';
     }).join('') + HIDDEN_LIST.map(function () {
       return '<button class="inv bonus locked" type="button" disabled title="小镇插画尚未解锁">?</button>';
