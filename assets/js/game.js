@@ -747,10 +747,12 @@
 
   function showMusicState() {
     var button = $('#btnMusic');
-    button.classList.toggle('off', !Chip.musicOn);
-    button.setAttribute('aria-pressed', String(Chip.musicOn));
-    button.title = (Chip.musicOn ? '暂停' : '播放') + Chip.musicTitle;
-    button.setAttribute('aria-label', '背景音乐 ' + Chip.musicTitle);
+    var playing = Chip.musicOn;
+    button.classList.toggle('off', !playing);
+    button.setAttribute('aria-pressed', String(playing));
+    button.title = playing ? '静音' : '播放背景音乐';
+    button.setAttribute('aria-label', button.title + ' · ' + Chip.musicTitle);
+    $('#musicPrompt').hidden = Chip.muted || playing;
   }
 
   /* ---------------- 绑定 ---------------- */
@@ -766,6 +768,7 @@
 
     // 全局点击特效
     document.addEventListener('pointerdown', function (e) {
+      if (e.target.closest('#musicPrompt, #btnMusic')) return;
       Chip.resume();
       // 弹窗 / 表单内：不播点击音、不放粒子，避免误触其它功能、干扰手机号输入
       if (e.target.closest('.modal') || e.target.closest('input,textarea,select,label')) return;
@@ -805,7 +808,7 @@
         if (slot) slot.click();
         return;
       }
-      if (e.key === ' ' && e.target.closest('#btnMusic')) return;
+      if (e.key === ' ' && e.target.closest('#btnMusic, #musicPrompt')) return;
       if (e.key === ' ') {
         e.preventDefault();
         if ($('#dialogue').classList.contains('show')) { dlgAdvance(); return; }
@@ -822,9 +825,10 @@
     $('#btnNight').addEventListener('click', function () { toggleNight(); Chip.play('click'); });
     global.addEventListener('weddingmusicchange', showMusicState);
     $('#btnMusic').addEventListener('click', function () {
-      Chip.musicToggle();
-      showMusicState();
+      Chip.setMuted(Chip.musicOn);
     });
+    $('#musicPlay').addEventListener('click', function () { Chip.setMuted(false); });
+    $('#musicMute').addEventListener('click', function () { Chip.setMuted(true); });
     // 摇杆开关（移动端）：召唤/收起像素小人与方向键
     $('#btnPad').addEventListener('click', function () {
       var on = document.body.classList.toggle('pad-on');
@@ -906,6 +910,7 @@
       if (started) return;
       started = true;
 
+      tryDefaultMusic();
       loadState();
       try { $('#hudGold').textContent = state.gold; } catch (e) {}
 
@@ -936,7 +941,10 @@
         setInterval(refreshTime, 1000);
         addEventListener('pageshow', refreshTime);
         document.addEventListener('visibilitychange', function () {
-          if (document.visibilityState === 'visible') refreshTime();
+          if (document.visibilityState === 'visible') {
+            refreshTime();
+            tryDefaultMusic();
+          }
         });
         injectPersonalInfo();
 
@@ -963,15 +971,18 @@
     }
 
     showMusicState();
-    function startMusicOnGesture(e) {
-      if (!e.isTrusted) return;
-      if (e.type === 'keydown' && (e.altKey || e.metaKey || e.ctrlKey || ['Tab', 'Shift', 'Alt', 'Meta', 'Control'].indexOf(e.key) !== -1)) return;
-      removeEventListener('click', startMusicOnGesture, true);
-      removeEventListener('keydown', startMusicOnGesture, true);
-      if (e.target.closest('#btnMusic') || (e.type === 'keydown' && e.key.toLowerCase() === 'm')) return;
+    function tryDefaultMusic() {
+      if (document.hidden || Chip.muted || Chip.musicOn) return;
       Chip.musicStart();
       showMusicState();
     }
+    function startMusicOnGesture(e) {
+      if (!e.isTrusted) return;
+      if (e.type === 'keydown' && (e.altKey || e.metaKey || e.ctrlKey || ['Tab', 'Shift', 'Alt', 'Meta', 'Control'].indexOf(e.key) !== -1)) return;
+      if (e.target.closest('#btnMusic, #musicPrompt') || (e.type === 'keydown' && e.key.toLowerCase() === 'm')) return;
+      tryDefaultMusic();
+    }
+    document.addEventListener('WeixinJSBridgeReady', tryDefaultMusic);
     addEventListener('click', startMusicOnGesture, true);
     addEventListener('keydown', startMusicOnGesture, true);
 

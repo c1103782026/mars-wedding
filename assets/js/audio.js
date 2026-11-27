@@ -10,6 +10,9 @@
   var musicLoop = null, musicSource = null;
   var musicOffset = 0, musicStartedAt = 0;
   var MUSIC_LEVEL = 0.64;
+  var muteKey = 'mars-wedding-muted-v1';
+  var muted = false;
+  try { muted = localStorage.getItem(muteKey) === 'yes'; } catch (e) {}
   var config = global.SDW_CONFIG || {};
   var track = config.musicFile ? new Audio() : null;
   var trackPlaying = false;
@@ -19,13 +22,16 @@
     track.volume = MUSIC_LEVEL;
     track.src = config.musicFile;
     track.addEventListener('playing', function () { setTrackPlaying(true); });
-    ['pause', 'ended', 'error'].forEach(function (event) {
+    ['pause', 'waiting', 'ended', 'error'].forEach(function (event) {
       track.addEventListener(event, function () { setTrackPlaying(false); });
     });
   }
+  function notifyMusicState() {
+    global.dispatchEvent(new Event('weddingmusicchange'));
+  }
   function setTrackPlaying(playing) {
     trackPlaying = playing;
-    global.dispatchEvent(new Event('weddingmusicchange'));
+    notifyMusicState();
   }
 
   var NOTES = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
@@ -41,7 +47,8 @@
   function init() {
     if (ctx || !AC) return;
     ctx = new AC();
-    master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+    if (!track) ctx.onstatechange = notifyMusicState;
+    master = ctx.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ctx.destination);
     musicGain = ctx.createGain(); musicGain.gain.value = 0; musicGain.connect(master);
     sfxGain = ctx.createGain(); sfxGain.gain.value = 0.5; sfxGain.connect(master);
     // 八音盒的高音经低通柔化，再加入少许回声。
@@ -57,11 +64,14 @@
   }
 
   function resume() {
-    init();
-    if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
-      var resumed = ctx.resume();
-      if (resumed) resumed.catch(function () {});
-    }
+    if (muted) return;
+    try {
+      init();
+      if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted')) {
+        var resumed = ctx.resume();
+        if (resumed) resumed.catch(function () {});
+      }
+    } catch (e) { /* 音频设备不可用时，仍可浏览请柬。 */ }
   }
 
   /** 单音 */
@@ -132,7 +142,7 @@
     error: function () { tone({ f: 180, dur: 0.2, type: 'sawtooth', vol: 0.2 }); }
   };
 
-  function play(name) { resume(); if (SFX[name]) try { SFX[name](); } catch (e) { } }
+  function play(name) { if (muted) return; resume(); if (ctx && SFX[name]) try { SFX[name](); } catch (e) { } }
 
   /* 华晨宇《小镇里的花》· 像素八音盒
      模板缺省的短试听旋律。私人版通过 config.musicFile 提供完整编配。
@@ -208,14 +218,20 @@
   }
 
   function musicStart() {
-    resume();
-    if (track) {
+    if (muted) return false;
+    try {
+      if (!track) return startMusicLoop();
+      if (!track.paused) return trackPlaying;
       var playback = track.play();
       if (playback) playback.catch(function () {
         if (track.paused) setTrackPlaying(false);
       });
       return trackPlaying;
-    }
+    } catch (e) { return false; }
+  }
+
+  function startMusicLoop() {
+    resume();
     if (!ctx || musicSource) return Boolean(musicSource);
     if (!musicLoop) musicLoop = makeMusicLoop();
     var now = ctx.currentTime;
@@ -245,15 +261,28 @@
     musicSource = null;
   }
 
+  function setMuted(value) {
+    muted = value;
+    try {
+      if (muted) localStorage.setItem(muteKey, 'yes');
+      else localStorage.removeItem(muteKey);
+    } catch (e) {}
+    if (master) master.gain.value = muted ? 0 : 0.5;
+    if (muted) musicStop(); else musicStart();
+    notifyMusicState();
+  }
+
   function musicToggle() {
-    if (track ? !track.paused : musicSource) { musicStop(); return false; }
-    return musicStart();
+    var playing = track ? !track.paused : Boolean(musicSource && ctx.state === 'running');
+    setMuted(playing);
+    return !playing;
   }
 
   global.Chip = {
     play: play, resume: resume,
-    musicStart: musicStart, musicStop: musicStop, musicToggle: musicToggle,
+    musicStart: musicStart, musicStop: musicStop, musicToggle: musicToggle, setMuted: setMuted,
+    get muted() { return muted; },
     musicTitle: track ? (config.musicTitle || '配乐') : BGM.title,
-    get musicOn() { return track ? trackPlaying && !track.paused : Boolean(musicSource); }
+    get musicOn() { return track ? trackPlaying && !track.paused : Boolean(musicSource && ctx.state === 'running'); }
   };
 })(window);
