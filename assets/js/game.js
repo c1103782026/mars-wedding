@@ -35,7 +35,11 @@
     var d = new Date(raw);
     return isNaN(d.getTime()) ? new Date() : d;
   })();
-  var WEDDING_LOCAL = new Date(WEDDING_DATE.getTime() + 8 * 3600 * 1000);
+  // 通过 UTC 读出北京时间的年月日和钟点，不依赖访客设备的时区。
+  function beijingCalendar(instant) {
+    return new Date(instant.getTime() + 8 * 3600 * 1000);
+  }
+  var WEDDING_LOCAL = beijingCalendar(WEDDING_DATE);
   var WEDDING_DAY = WEDDING_LOCAL.getUTCDate();
   var WEDDING_TIME = CFG.timeText ||
     ('0' + WEDDING_LOCAL.getUTCHours()).slice(-2) + ':' + ('0' + WEDDING_LOCAL.getUTCMinutes()).slice(-2);
@@ -359,18 +363,16 @@
 
   /* ---------------- HUD 时钟 ---------------- */
   function tickClock() {
-    var now = new Date();
-    var h = now.getHours(), m = now.getMinutes();
+    var now = beijingCalendar(new Date());
+    var h = now.getUTCHours(), m = now.getUTCMinutes();
     var ap = h < 12 ? 'am' : 'pm';
     var h12 = h % 12 || 12;
     $('#hcTime').textContent = h12 + ':' + (m < 10 ? '0' : '') + m + ' ' + ap;
     var deg = -90 + ((h * 60 + m) % 720) / 720 * 180;
     $('#hcHand').style.transform = 'rotate(' + deg + 'deg)';
-    // HUD 日期显示「今天」而非婚礼日，源码里不写死任何日期
-    var wk = ['日', '一', '二', '三', '四', '五', '六'][now.getDay()];
-    var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
-    var hw = $('#hcWeek');
-    if (hw) hw.textContent = '星期' + wk + ' · ' + now.getFullYear() + '.' + p2(now.getMonth() + 1) + '.' + p2(now.getDate());
+    var wk = ['日', '一', '二', '三', '四', '五', '六'][now.getUTCDay()];
+    $('#hcSeason').textContent = (now.getUTCMonth() + 1) + '月' + now.getUTCDate() + '日';
+    $('#hcWeek').textContent = now.getUTCFullYear() + '年 · 星期' + wk;
   }
 
   /* ---------------- 季节 / 昼夜 ---------------- */
@@ -380,7 +382,6 @@
     state.season = s.key;
     document.body.className = document.body.className.replace(/season-\w+/, 'season-' + s.key);
     $('#btnSeason').textContent = s.icon;
-    $('#hcSeason').textContent = s.name + ' · ' + WEDDING_DAY + ' 日';
     FX.setSeason(s.key);
     // 首次设置季节时静默，手动切换时给出提示。
     if (!silent) {
@@ -927,9 +928,17 @@
         try { saved = localStorage.getItem('sdv-guest'); } catch (e) { }
         if (q || saved) $('#guestName').textContent = q || saved;
 
-        tickCountdown(); setInterval(tickCountdown, 1000);
+        function refreshTime() {
+          tickCountdown();
+          tickClock();
+        }
+        refreshTime();
+        setInterval(refreshTime, 1000);
+        addEventListener('pageshow', refreshTime);
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') refreshTime();
+        });
         injectPersonalInfo();
-        tickClock(); setInterval(tickClock, 20000);
 
         state.touch = isTouch;
         Player.enable(false);
