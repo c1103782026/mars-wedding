@@ -8,7 +8,7 @@
   var weather = [];   // 常驻天气粒子
   var parts = [];     // 一次性粒子
   var season = 'spring';
-  var running = false;
+  var running = false, paused = false, rafId = 0, lastTs = 0;
 
   var COLORS = {
     petal: ['#f9b6cf', '#f48fb1', '#ffd9e6', '#e87fa8'],
@@ -21,7 +21,7 @@
   };
 
   function resize() {
-    dpr = Math.min(global.devicePixelRatio || 1, 2);
+    dpr = Math.min(global.devicePixelRatio || 1, 1.5);
     W = cv.width = Math.floor(innerWidth * dpr);
     H = cv.height = Math.floor(innerHeight * dpr);
     cv.style.width = innerWidth + 'px';
@@ -121,17 +121,30 @@
     ctx.fillRect(p.x + u * 0.5, p.y + u, u, u);
   }
 
-  function frame() {
+  function scheduleFrame() {
+    if (!running || paused || document.hidden || rafId) return;
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function frame(ts) {
+    rafId = 0;
+    if (!running || paused || document.hidden) return;
+    if (lastTs && ts - lastTs < 20) {
+      scheduleFrame();
+      return;
+    }
+    var scale = lastTs ? Math.min(2.4, Math.max(0.5, (ts - lastTs) / 16.67)) : 1;
+    lastTs = ts;
     ctx.clearRect(0, 0, W, H);
 
     // 天气
     for (var i = 0; i < weather.length; i++) {
       var p = weather[i];
-      p.t += 0.03;
-      p.x += p.vx + Math.sin(p.t) * p.sway * dpr * 0.35;
-      p.y += p.vy;
+      p.t += 0.03 * scale;
+      p.x += (p.vx + Math.sin(p.t) * p.sway * dpr * 0.35) * scale;
+      p.y += p.vy * scale;
       if (p.kind === 'fly') {
-        p.y += Math.sin(p.t * 1.7) * 0.6 * dpr;
+        p.y += Math.sin(p.t * 1.7) * 0.6 * dpr * scale;
         ctx.globalAlpha = 0.5 + Math.sin(p.t * 4) * 0.5;
       } else ctx.globalAlpha = 0.85;
 
@@ -146,29 +159,49 @@
     // 一次性粒子
     for (var j = parts.length - 1; j >= 0; j--) {
       var q = parts[j];
-      q.vy += q.g; q.x += q.vx; q.y += q.vy; q.life -= q.decay;
-      if (q.rot != null) q.rot += q.vr;
+      q.vy += q.g * scale; q.x += q.vx * scale; q.y += q.vy * scale; q.life -= q.decay * scale;
+      if (q.rot != null) q.rot += q.vr * scale;
       if (q.life <= 0 || q.y > H + 40 * dpr) { parts.splice(j, 1); continue; }
       ctx.globalAlpha = Math.max(0, Math.min(1, q.life));
       if (q.kind === 'heart') drawHeart(q.x, q.y, q.s * 1.6, q.c);
       else { ctx.fillStyle = q.c; ctx.fillRect(q.x, q.y, q.s, q.s); }
     }
     ctx.globalAlpha = 1;
-    requestAnimationFrame(frame);
+    scheduleFrame();
   }
 
   function setSeason(s) { season = s; makeWeather(); }
+
+  function setPaused(v) {
+    paused = Boolean(v);
+    if (paused) {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      lastTs = 0;
+    } else {
+      lastTs = 0;
+      scheduleFrame();
+    }
+  }
 
   function start(canvas) {
     cv = canvas; ctx = cv.getContext('2d');
     ctx.imageSmoothingEnabled = false;
     resize(); makeWeather();
     global.addEventListener('resize', function () { resize(); makeWeather(); });
-    if (!running) { running = true; requestAnimationFrame(frame); }
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        lastTs = 0;
+      } else {
+        lastTs = 0;
+        scheduleFrame();
+      }
+    });
+    if (!running) { running = true; scheduleFrame(); }
   }
 
   global.FX = {
-    start: start, setSeason: setSeason,
+    start: start, setSeason: setSeason, setPaused: setPaused,
     burst: burst, confetti: confetti, hearts: floatHearts
   };
 })(window);

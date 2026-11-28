@@ -24,7 +24,7 @@
     musicFile: 'assets/audio/flowers-first-half.mp3',
     musicStreamFile: 'assets/audio/flowers-stream.m4a?v=a7f7c1d8',
     musicTitle: '《小镇里的花》· 婚礼器乐（前半首）',
-    artVersion: 'pixel-34',
+    artVersion: 'pixel-36',
     album: [
       { file: 'window-veil.jpg', title: '窗前的头纱' },
       { file: 'petals.jpg', title: '花瓣落下时' },

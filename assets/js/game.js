@@ -49,15 +49,57 @@
      启动时探测一次：有真图用真图，没有就自动切示例图 ——
      这样别人 clone 下来「打开就能看到完整画面」，不会满屏裂图。 */
   var IMG_BASE = 'assets/img/';
+  var WEBP_OK = (function () {
+    try {
+      var c = document.createElement('canvas');
+      return c.toDataURL('image/webp').indexOf('data:image/webp') === 0;
+    } catch (e) { return false; }
+  })();
   function imgPath(rel) {
-    var versioned = rel.indexOf('/') === -1 || rel.indexOf('thumbs/') !== -1 || rel.indexOf('mobile/') === 0;
+    var versioned = rel.indexOf('/') === -1 || rel.indexOf('thumbs/') !== -1 || rel.indexOf('mobile/') === 0 || rel.indexOf('album/') === 0 || rel.indexOf('bonus/') === 0;
     var version = CFG.artVersion && versioned ? '?v=' + encodeURIComponent(CFG.artVersion) : '';
     return IMG_BASE + rel + version;
   }
 
   function displayImage(rel) {
     var small = CFG.mobileImages && CFG.mobileImages[rel];
-    return imgPath(small && matchMedia('(max-width: 760px)').matches ? small : rel);
+    if (small && matchMedia('(max-width: 760px)').matches) return imgPath(small);
+    if (WEBP_OK && (rel.indexOf('album/') === 0 || rel.indexOf('bonus/') === 0) && rel.indexOf('album/thumbs/') !== 0 && rel.slice(-4) === '.jpg') {
+      var slash = rel.indexOf('/');
+      return imgPath(rel.slice(0, slash + 1) + 'webp/' + rel.slice(slash + 1, -4) + '.webp');
+    }
+    return imgPath(rel);
+  }
+
+  var photoPromises = Object.create(null);
+  var decodedPhotos = Object.create(null);
+  function resolveUrl(url) {
+    try { return new URL(url, document.baseURI).href; } catch (e) { return url; }
+  }
+  function getDecodedPhoto(url) {
+    return url ? decodedPhotos[resolveUrl(url)] : null;
+  }
+  function preloadPhoto(url) {
+    if (!url) return Promise.resolve(null);
+    var key = resolveUrl(url);
+    if (decodedPhotos[key]) return Promise.resolve(decodedPhotos[key]);
+    if (photoPromises[key]) return photoPromises[key];
+    photoPromises[key] = new Promise(function (resolve) {
+      var img = new Image();
+      img.decoding = 'async';
+      function finish(ok) {
+        if (ok) decodedPhotos[key] = img;
+        else delete photoPromises[key];
+        resolve(ok ? img : null);
+      }
+      img.onload = function () {
+        if (img.decode) img.decode().then(function () { finish(true); }, function () { finish(true); });
+        else finish(true);
+      };
+      img.onerror = function () { finish(false); };
+      img.src = key;
+    });
+    return photoPromises[key];
   }
 
   function pickImageBase(cb) {
@@ -82,17 +124,18 @@
       if (!el.getAttribute('src')) { el.src = url; return; }
       // 大屏使用原图；请求失败时继续保留页面自带的头像。
       if (matchMedia('(min-width: 761px)').matches && !(navigator.connection && navigator.connection.saveData)) {
-        var original = new Image();
-        original.fetchPriority = 'low';
-        original.onload = function () { el.src = url; };
-        original.src = url;
+        preloadPhoto(url).then(function (decoded) { if (decoded) el.src = url; });
       }
     });
     $$('[data-bg]').forEach(function (el) {
-      var artwork = "url('" + new URL(displayImage(el.getAttribute('data-bg')), document.baseURI).href + "')";
+      var absUrl = new URL(displayImage(el.getAttribute('data-bg')), document.baseURI).href;
+      var artwork = "url('" + absUrl + "')";
       if (!el.dataset.preview) { el.style.backgroundImage = artwork; return; }
       el.style.setProperty('--scene-art', artwork);
       el.style.setProperty('--scene-preview', "url('" + el.dataset.preview + "')");
+      preloadPhoto(absUrl).then(function (ok) {
+        if (ok) el.classList.add('bg-ready');
+      });
     });
     var og = document.querySelector('meta[property="og:image"]');
     if (og && !/^https?:\/\//i.test(og.content)) {
@@ -270,20 +313,36 @@
     }
     $('#panelStash').appendChild(panel);
   }
+  function syncFxState() {
+    if (!global.FX || !FX.setPaused) return;
+    FX.setPaused(document.body.classList.contains('modal-open') || (state.scene === 'album' && hasPhotoAlbum));
+  }
+
   function modal(title, content) {
     restoreModalPanel();
     $('#modal').classList.remove('gallery-open');
     $('#modalTitle').textContent = title;
     if (typeof content === 'string') $('#modalBody').innerHTML = content;
     else $('#modalBody').replaceChildren(content);
+    document.body.classList.add('modal-open');
     $('#modal').classList.add('show');
+    syncFxState();
     PixIcon.mount($('#modalBody'));
     Chip.play('open');
   }
   function closeModal() {
     restoreModalPanel();
+    document.body.classList.remove('modal-open');
     $('#modal').classList.remove('show', 'gallery-open');
+    syncFxState();
     Chip.play('cancel');
+  }
+
+  function warmAlbumPhotos(list, start, count) {
+    for (var offset = 0; offset < Math.min(count, list.length); offset++) {
+      var item = list[(start + offset) % list.length];
+      if (item) preloadPhoto(displayImage(item.img));
+    }
   }
 
   // 图鉴画廊：点开图片后可左右切换查看
@@ -291,34 +350,53 @@
     restoreModalPanel();
     opts = opts || {};
     var cur = idx;
+    var paintToken = 0;
     var body = $('#modalBody');
     body.innerHTML = '<div class="gal">' +
-      '<img alt="">' +
+      '<div class="gal-stage"><img alt=""></div>' +
       '<button class="gal-btn gal-prev" type="button" aria-label="上一张">◀</button>' +
       '<button class="gal-btn gal-next" type="button" aria-label="下一张">▶</button>' +
       '</div>';
-    var gallery = $('.gal', body);
+    var stage = $('.gal-stage', body);
+    var isWeddingAlbum = hasPhotoAlbum && list === ITEMS;
+
+    function mountPhoto(img) {
+      stage.replaceChildren(img);
+    }
 
     function paint() {
       var it = list[cur];
       if (!it) return;
+      var token = ++paintToken;
       if (opts.onView) opts.onView(cur);
       $('#modalTitle').textContent = it.lab + ' · ' + (cur + 1) + ' / ' + list.length;
-      var photo = new Image();
-      photo.alt = it.lab;
-      photo.classList.toggle('wedding-photo', hasPhotoAlbum && list === ITEMS);
-      photo.decoding = 'async';
-      var previous = $('img', gallery);
-      if (it.thumb) {
-        var preview = photo.cloneNode(false);
-        preview.src = imgPath(it.thumb);
-        previous.replaceWith(preview);
-        // 每张大图只替换自己的预览，快速翻页时迟到的图片不会盖住当前照片。
-        photo.onload = function () { preview.replaceWith(photo); };
+      var fullUrl = displayImage(it.img);
+      var ready = getDecodedPhoto(fullUrl);
+      if (ready) {
+        var readyEl = ready.cloneNode(false);
+        readyEl.alt = it.lab;
+        readyEl.classList.toggle('wedding-photo', isWeddingAlbum);
+        mountPhoto(readyEl);
       } else {
-        previous.replaceWith(photo);
+        if (it.thumb) {
+          var preview = new Image();
+          preview.alt = it.lab;
+          preview.decoding = 'async';
+          preview.classList.toggle('wedding-photo', isWeddingAlbum);
+          preview.src = imgPath(it.thumb);
+          mountPhoto(preview);
+        }
+        preloadPhoto(fullUrl).then(function (decoded) {
+          if (token !== paintToken || !decoded) return;
+          var fullEl = decoded.cloneNode(false);
+          fullEl.alt = it.lab;
+          fullEl.classList.toggle('wedding-photo', isWeddingAlbum);
+          mountPhoto(fullEl);
+        });
       }
-      photo.src = imgPath(it.img);
+      // 预热上一张与下一张，切页瞬时完成
+      preloadPhoto(displayImage(list[(cur + 1) % list.length].img));
+      preloadPhoto(displayImage(list[(cur - 1 + list.length) % list.length].img));
     }
     $('.gal-prev', body).addEventListener('click', function () {
       cur = (cur - 1 + list.length) % list.length; paint();
@@ -327,7 +405,9 @@
       cur = (cur + 1) % list.length; paint();
     });
     paint();
+    document.body.classList.add('modal-open');
     $('#modal').classList.add('show', 'gallery-open');
+    syncFxState();
     Chip.play('open');
   }
 
@@ -358,9 +438,15 @@
       if (active) b.setAttribute('aria-current', 'page');
       else b.removeAttribute('aria-current');
     });
-    if (scene === 'album' && imagePathsReady && !$('#inventory').firstElementChild) renderInventory();
+    $('#game').classList.toggle('in-album', scene === 'album' && hasPhotoAlbum);
+    syncFxState();
+    if (scene === 'album') {
+      if (imagePathsReady && !$('#inventory').firstElementChild) renderInventory();
+      warmAlbumPhotos(ITEMS, 0, ITEMS.length);
+      if (viewedAllItems()) warmAlbumPhotos(HIDDEN_LIST, 0, HIDDEN_LIST.length);
+    }
     if (scene === 'board') renderBoard();
-    if (scene === 'quest') renderRsvp();
+    if (scene === 'quest') { tickCountdown(true); renderRsvp(); }
     $('#hud').classList.add('show');
     $('#toolbar').classList.add('show');
     location.hash = scene;
@@ -370,38 +456,52 @@
   /* ---------------- 倒计时 ---------------- */
   var target = WEDDING_DATE;
   var startRef = new Date(target.getTime() - 90 * 86400000); // 进度条起点：婚礼前 90 天
-  function tickCountdown() {
+  var prevCd = { d: '', h: '', m: '', s: '', w: '', tip: '' };
+  function setTextCached(el, key, cache, val) {
+    if (cache[key] === val) return;
+    cache[key] = val;
+    el.textContent = val;
+  }
+  function tickCountdown(force) {
+    if (!force && state.scene !== 'quest') return;
     var now = new Date();
     var d = target - now;
     if (d < 0) {
-      $('#cdD').textContent = '00'; $('#cdH').textContent = '00';
-      $('#cdM').textContent = '00'; $('#cdS').textContent = '00';
-      $('#cdTip').textContent = '今天就是好日子 —— 我们在' + CFG.place + '等你！';
-      $('#cdBar').style.width = '100%';
+      setTextCached($('#cdD'), 'd', prevCd, '00');
+      setTextCached($('#cdH'), 'h', prevCd, '00');
+      setTextCached($('#cdM'), 'm', prevCd, '00');
+      setTextCached($('#cdS'), 's', prevCd, '00');
+      setTextCached($('#cdTip'), 'tip', prevCd, '今天就是好日子 —— 我们在' + CFG.place + '等你！');
+      if (prevCd.w !== '100%') { prevCd.w = '100%'; $('#cdBar').style.width = '100%'; }
       return;
     }
     var s = Math.floor(d / 1000);
     var dd = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600),
       mm = Math.floor(s % 3600 / 60), ss = s % 60;
     var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
-    $('#cdD').textContent = p2(dd); $('#cdH').textContent = p2(hh);
-    $('#cdM').textContent = p2(mm); $('#cdS').textContent = p2(ss);
+    setTextCached($('#cdD'), 'd', prevCd, p2(dd));
+    setTextCached($('#cdH'), 'h', prevCd, p2(hh));
+    setTextCached($('#cdM'), 'm', prevCd, p2(mm));
+    setTextCached($('#cdS'), 's', prevCd, p2(ss));
     var total = target - startRef, done = now - startRef;
-    $('#cdBar').style.width = Math.max(2, Math.min(100, done / total * 100)).toFixed(1) + '%';
+    var w = Math.max(2, Math.min(100, done / total * 100)).toFixed(1) + '%';
+    if (prevCd.w !== w) { prevCd.w = w; $('#cdBar').style.width = w; }
   }
 
   /* ---------------- HUD 时钟 ---------------- */
+  var prevClk = { time: '', deg: '', season: '', week: '' };
   function tickClock() {
     var now = beijingCalendar(new Date());
     var h = now.getUTCHours(), m = now.getUTCMinutes();
     var ap = h < 12 ? 'am' : 'pm';
     var h12 = h % 12 || 12;
-    $('#hcTime').textContent = h12 + ':' + (m < 10 ? '0' : '') + m + ' ' + ap;
-    var deg = -90 + ((h * 60 + m) % 720) / 720 * 180;
-    $('#hcHand').style.transform = 'rotate(' + deg + 'deg)';
+    var tStr = h12 + ':' + (m < 10 ? '0' : '') + m + ' ' + ap;
+    setTextCached($('#hcTime'), 'time', prevClk, tStr);
+    var deg = 'rotate(' + (-90 + ((h * 60 + m) % 720) / 720 * 180) + 'deg)';
+    if (prevClk.deg !== deg) { prevClk.deg = deg; $('#hcHand').style.transform = deg; }
     var wk = ['日', '一', '二', '三', '四', '五', '六'][now.getUTCDay()];
-    $('#hcSeason').textContent = (now.getUTCMonth() + 1) + '月' + now.getUTCDate() + '日';
-    $('#hcWeek').textContent = now.getUTCFullYear() + '年 · 星期' + wk;
+    setTextCached($('#hcSeason'), 'season', prevClk, (now.getUTCMonth() + 1) + '月' + now.getUTCDate() + '日');
+    setTextCached($('#hcWeek'), 'week', prevClk, now.getUTCFullYear() + '年 · 星期' + wk);
   }
 
   /* ---------------- 季节 / 昼夜 ---------------- */
@@ -443,8 +543,8 @@
     } catch (e) {}
   }
   var HIDDEN_LIST = [
-    { img: 'farm.jpg', lab: '永远在一起' },
-    { img: 'wedding.jpg', lab: '隐藏结局' },
+    { img: 'bonus/forever.jpg', lab: '永远在一起' },
+    { img: 'bonus/ending.jpg', lab: '隐藏结局' },
     { img: 'thanks.jpg', lab: '玫瑰时刻' }
   ];
   if (hasPhotoAlbum) HIDDEN_LIST.forEach(function (it) { it.thumb = 'thumbs/' + it.img; });
@@ -467,9 +567,10 @@
       l.classList.remove('locked');
       l.disabled = false;
       l.removeAttribute('title');
-      l.innerHTML = '<img loading="lazy" decoding="async" src="' + imgPath(h.thumb || h.img) + '" alt=""><span class="inv-lab">' + h.lab + '</span>';
+      l.innerHTML = '<img loading="eager" decoding="async" src="' + imgPath(h.thumb || h.img) + '" alt=""><span class="inv-lab">' + h.lab + '</span>';
       l.addEventListener('click', function () { albumModal(HIDDEN_LIST, k); });
     });
+    warmAlbumPhotos(HIDDEN_LIST, 0, HIDDEN_LIST.length);
   }
   function renderInventory() {
     var box = $('#inventory');
@@ -1256,7 +1357,9 @@
     $('#modalX').addEventListener('click', closeModal);
     $('#modal').addEventListener('click', function (e) { if (e.target === this) closeModal(); });
     $('.hall-shot img').addEventListener('click', function () {
-      modal('像素婚礼插画', '<img src="' + imgPath('hall.jpg') + '"><p>小镇场景示意，非实际婚宴场地照片</p>');
+      var src = displayImage('hall.jpg');
+      preloadPhoto(src);
+      modal('像素婚礼插画', '<img class="hall-modal-img" decoding="async" src="' + src + '" alt="像素婚礼场景示意"><p>小镇场景示意，非实际婚宴场地照片</p>');
     });
 
 
@@ -1350,7 +1453,19 @@
       applyImages();
       imagePathsReady = true;
       if (state.scene === 'album' && !$('#inventory').firstElementChild) renderInventory();
+      if (entered) warmSceneAssets();
     });
+
+    function warmSceneAssets() {
+      if (!imagePathsReady || (navigator.connection && navigator.connection.saveData)) return;
+      var run = global.requestIdleCallback || function (cb) { setTimeout(cb, 240); };
+      run(function () {
+        ['wedding.jpg', 'hall.jpg', 'thanks.jpg'].forEach(function (name) {
+          preloadPhoto(displayImage(name));
+        });
+        warmAlbumPhotos(ITEMS, 0, 2);
+      });
+    }
 
     function finishEntry() {
       if (entered) return;
@@ -1363,6 +1478,7 @@
       game.removeAttribute('aria-hidden');
       game.focus();
       resumeGuestReply();
+      warmSceneAssets();
     }
     function enterWhenPlaying() {
       if (waiting && Chip.musicOn) finishEntry();

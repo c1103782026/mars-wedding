@@ -35,6 +35,7 @@
 [hidden]{display:none!important}
 #game [data-preview]{background-image:var(--scene-preview)}
 #game:not([aria-hidden="true"]) [data-preview]{background-image:var(--scene-art),var(--scene-preview)}
+#game [data-preview].bg-ready{background-image:var(--scene-art)}
 html,body{height:100%;overscroll-behavior:none}
 body{
   font-family:var(--cnfont);
@@ -87,11 +88,11 @@ canvas{display:block}
 /* ---------- 机身 ---------- */
 .game{position:fixed;inset:0 0 auto;height:100%;height:100dvh;overflow:hidden}
 .fx-canvas{position:fixed;inset:0;z-index:60;pointer-events:none}
-.vignette{position:fixed;inset:0;z-index:55;pointer-events:none;
-  box-shadow:inset 0 0 140px 40px rgba(30,16,4,.45)}
-.scanline{position:fixed;inset:0;z-index:56;pointer-events:none;opacity:.16;
+.vignette{position:fixed;inset:0;z-index:55;pointer-events:none;transform:translateZ(0);
+  background:radial-gradient(ellipse at center,transparent 54%,rgba(30,16,4,.44) 100%)}
+.scanline{position:fixed;inset:0;z-index:56;pointer-events:none;opacity:.16;transform:translateZ(0);
   background:repeating-linear-gradient(to bottom,rgba(0,0,0,.5) 0 1px,transparent 1px 3px)}
-.daylight{position:fixed;inset:0;z-index:54;pointer-events:none;transition:background 1.2s ease,opacity 1.2s;opacity:0}
+.daylight{position:fixed;inset:0;z-index:54;pointer-events:none;transform:translateZ(0);transition:background 1.2s ease,opacity 1.2s;opacity:0}
 body.night .daylight{opacity:1;background:linear-gradient(180deg,rgba(20,26,80,.55),rgba(8,10,40,.62))}
 .weather-layer{position:fixed;inset:0;z-index:53;pointer-events:none}
 
@@ -193,9 +194,8 @@ body.night .daylight{opacity:1;background:linear-gradient(180deg,rgba(20,26,80,.
   image-rendering:pixelated;
   mask-image:linear-gradient(180deg,transparent,#000 22%);
   -webkit-mask-image:linear-gradient(180deg,transparent,#000 22%);
-  animation:townFloat 14s ease-in-out infinite alternate;
+  transform:translateZ(0);
 }
-@keyframes townFloat{to{transform:scale(1.06) translateY(-10px)}}
 .title-grass{
   position:absolute;inset:auto 0 0 0;height:46px;
   background:repeating-linear-gradient(90deg,#5fa845 0 6px,#4d8f38 6px 12px);
@@ -269,14 +269,14 @@ body.night .daylight{opacity:1;background:linear-gradient(180deg,rgba(20,26,80,.
   position:absolute;inset:0;display:none;overflow:hidden;
   -webkit-overflow-scrolling:touch;padding:64px 12px 140px;
 }
-.scene.is-active{display:block;animation:sceneIn .45s ease}
-@keyframes sceneIn{from{opacity:0;transform:translateY(14px)}}
+.scene.is-active{display:block}
+.scene.is-active .scene-inner{animation:sceneIn .24s ease}
+@keyframes sceneIn{from{opacity:0;transform:translateY(10px)}}
 .scene-bg{
   position:fixed;inset:0;z-index:-2;background-size:cover;background-position:center;
-  image-rendering:pixelated;transform:scale(1.04);animation:bgPan 26s ease-in-out infinite alternate
+  image-rendering:pixelated;transform:translateZ(0);contain:strict
 }
-@keyframes bgPan{to{transform:scale(1.13) translate(-2%,-2%)}}
-.scene-shade{position:fixed;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(20,12,4,.5),rgba(20,12,4,.72))}
+.scene-shade{position:fixed;inset:0;z-index:-1;transform:translateZ(0);background:linear-gradient(180deg,rgba(20,12,4,.5),rgba(20,12,4,.72))}
 .scene-inner{width:min(100%,860px);margin:0 auto;position:relative;z-index:1}
 
 .scene-title{
@@ -412,9 +412,9 @@ body.night .daylight{opacity:1;background:linear-gradient(180deg,rgba(20,26,80,.
   background:#f4dfb8;color:#4a2c14;font-size:13px;font-weight:700
 }
 .photo-album .bonus{height:36px;aspect-ratio:auto}
-.photo-album .bonus img{object-position:50% 60%}
+.photo-album .bonus img{object-position:50% 42%}
 .photo-album .inv.locked{cursor:default}
-.game:has(.scene.is-active .photo-album) :is(.scanline,.vignette,.fx-canvas){visibility:hidden}
+.game.in-album :is(.scanline,.vignette,.fx-canvas){display:none}
 .inv:focus-visible,.gal-btn:focus-visible{outline:3px solid #7d301f;outline-offset:2px}
 
 #giftBox.shake{animation:shake .45s}
@@ -554,10 +554,21 @@ body.pad-on .dpad.show{display:flex}
   min-height:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1fr) auto;
   align-items:center;gap:9px;text-align:center;margin:4px 0
 }
-.gal img{
-  grid-column:1/-1;justify-self:center;width:auto;height:auto;min-height:0;max-width:100%;
-  max-height:min(58vh,100%);max-height:min(58dvh,100%);object-fit:contain;margin:0
+.gal-stage{
+  grid-column:1/-1;display:flex;align-items:center;justify-content:center;
+  width:100%;height:min(56vh,calc(80vh - 145px));height:min(56dvh,calc(80dvh - 145px));
+  min-height:0;overflow:hidden
 }
+.gal img{
+  width:100%;height:100%;min-height:0;max-width:100%;max-height:100%;object-fit:contain;margin:0
+}
+.hall-modal-img{aspect-ratio:1280/714;object-fit:contain;background:#2e1e0f}
+body.modal-open .cloud,
+body.modal-open .birds,
+body.modal-open .cp img,
+body.modal-open .cp-heart,
+body.modal-open .ring-anim,
+body.modal-open .press-any{animation-play-state:paused}
 .gallery-open .modal-box{
   display:grid;grid-template-rows:auto minmax(0,1fr);
   max-height:min(100%,calc(58vh + 155px));max-height:min(100%,calc(58dvh + 155px))
