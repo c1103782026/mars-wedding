@@ -4,8 +4,8 @@ Source: https://github.com/kang921493061/StardewValleyWeddingInvitation
 Original README license statement:
 MIT，可自由修改使用，请保留本声明。界面风格致敬 Stardew Valley，示例图为 AI 生成。
  
-背景音乐《小镇里的花》
-原作曲、原唱：华晨宇。专辑《希忘Hope》。
-本请柬使用独立合成的器乐编配，演奏原曲前奏、主歌、第一次副歌及间奏（0:00 至约 2:39）。
-原曲：https://music.163.com/song?id=2006472438
+背景音乐《走，一起去看日出吧》
+原曲由华晨宇演唱，收录于专辑《希忘Hope》。
+请柬中的「口袋里的日出」为独立合成的掌机风格纯器乐片段，时长约 31 秒，循环播放。
+https://music.163.com/song?id=2006471567
 

@@ -23,7 +23,7 @@
   var retryTimer, retryDelay = 3500;
   var resumeAt = null, lastStreamPosition = 0, stallTimer;
   if (track) {
-    track.preload = 'none';
+    track.preload = opening && AC ? 'none' : 'auto';
     track.loop = true;
     track.volume = MUSIC_LEVEL;
     if (config.musicStreamFile && track.canPlayType('audio/mp4; codecs="mp4a.40.2"')) {
@@ -50,13 +50,12 @@
     });
     track.addEventListener('loadedmetadata', function () {
       if (resumeAt === null) return;
-      var position = resumeAt + recordingOffset();
-      if (position >= track.duration - 0.15) { resumeAt = null; return; }
-      try { track.currentTime = position; } catch (e) {}
+      if (resumeAt >= track.duration - 0.15) { resumeAt = null; return; }
+      try { track.currentTime = resumeAt; } catch (e) {}
     });
     track.addEventListener('timeupdate', function () {
       if (streamHeard && !track.paused && !track.seeking && track.readyState >= 2) {
-        lastStreamPosition = Math.max(0, track.currentTime - recordingOffset());
+        lastStreamPosition = track.currentTime;
       }
     });
     ['progress', 'canplaythrough', 'seeked', 'timeupdate'].forEach(function (event) {
@@ -87,16 +86,11 @@
     notifyMusicState();
   }
 
-  function recordingOffset() {
-    // 原始 MP3 比移动版多 0.45 秒前导静音。
-    return track.currentSrc === new URL(config.musicFile, document.baseURI).href ? 0.45 : 0;
-  }
-
   function recoverRecording() {
     clearTimeout(stallTimer);
     streamAligned = false;
     if (streamHeard) {
-      resumeAt = track.currentTime > 0 ? Math.max(0, track.currentTime - recordingOffset()) : lastStreamPosition;
+      resumeAt = track.currentTime > 0 ? track.currentTime : lastStreamPosition;
       streamHeard = false;
       if (requested && !muted && !document.hidden) { resume(); playOpening(); }
     }
@@ -106,9 +100,9 @@
   function takeOverFromOpening() {
     if (!requested || muted || track.paused || track.seeking) return;
     if (musicSource && ctx.state === 'running' && !streamAligned) {
-      var position = (resumeAt === null ? loopPosition() : resumeAt) + recordingOffset();
+      var position = resumeAt === null ? loopPosition() : resumeAt;
       if (resumeAt !== null && !track.seekable.length && Math.abs(track.currentTime - position) > 0.5) {
-        position = loopPosition() + recordingOffset();
+        position = loopPosition();
       }
       // 弱网下先攒够几秒，再交给完整录音，以免刚切换就卡住。
       var ranges = track.buffered;
@@ -334,25 +328,41 @@
     return loop;
   }
 
-  // 开场取自同一份录音，随请柬到达。慢网时本机循环，流媒体可播后接续当前位置。
-  function playOpening() {
-    if (!opening || streamHeard || musicSource) return;
-    if (!ctx) return;
-    if (!openingDecoded) {
-      openingDecoded = new Promise(function (resolve, reject) {
-        var encoded = atob(opening.textContent.trim());
-        var bytes = Uint8Array.from(encoded, function (ch) { return ch.charCodeAt(0); });
-        var decoding = ctx.decodeAudioData(bytes.buffer, resolve, reject);
-        if (decoding) decoding.catch(reject);
-      }).catch(function () { return null; });
-    }
-    openingDecoded.then(function (buffer) {
-      if (!buffer || muted || !requested || streamHeard || musicSource) return;
-      musicLoop = buffer;
-      track.muted = true;
-      startMusicLoop();
-      notifyMusicState();
+  function decodeOpening(decoder) {
+    return new Promise(function (resolve, reject) {
+      var encoded = atob(opening.textContent.trim());
+      var bytes = Uint8Array.from(encoded, function (ch) { return ch.charCodeAt(0); });
+      var decoding = decoder.decodeAudioData(bytes.buffer, resolve, reject);
+      if (decoding) decoding.catch(reject);
     });
+  }
+
+  // 在选择框出现时静默准备前奏。离线解码无需开启扬声器或下载完整音频。
+  var OfflineAC = global.OfflineAudioContext || global.webkitOfflineAudioContext;
+  if (track && opening && AC && OfflineAC) {
+    try {
+      decodeOpening(new OfflineAC(1, 1, 22050)).then(function (buffer) {
+        if (!musicLoop) musicLoop = buffer;
+      }, function () {});
+    } catch (e) { /* 旧内核在首次点击时解码。 */ }
+  }
+
+  function startOpening(buffer) {
+    if (!buffer || muted || !requested || streamHeard || musicSource) return;
+    musicLoop = buffer;
+    track.muted = true;
+    startMusicLoop();
+    notifyMusicState();
+  }
+
+  function playOpening() {
+    if (!opening || streamHeard || musicSource || !ctx) return;
+    if (musicLoop) { startOpening(musicLoop); return; }
+    // 用户点得比预解码更快，或旧内核仅允许手势内解码时，立即使用现场的音频上下文。
+    if (!openingDecoded) {
+      openingDecoded = decodeOpening(ctx).catch(function () { openingDecoded = null; });
+    }
+    openingDecoded.then(startOpening);
   }
 
   function musicStart() {

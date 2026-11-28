@@ -21,9 +21,9 @@
     guestRsvpEndpoint: 'https://mars-wedding-rsvp.pages.dev/api/guest-rsvp',
     imageBase: 'assets/img/',
     mobileImages: { 'town.jpg': 'mobile/town.webp', 'wedding.jpg': 'mobile/wedding.webp', 'hall.jpg': 'mobile/hall.webp', 'thanks.jpg': 'mobile/thanks.webp' },
-    musicFile: 'assets/audio/flowers-first-half.mp3',
-    musicStreamFile: 'assets/audio/flowers-stream.m4a?v=a7f7c1d8',
-    musicTitle: '《小镇里的花》· 婚礼器乐（前半首）',
+    musicFile: 'assets/audio/sunrise-pocket.mp3',
+    musicStreamFile: 'assets/audio/sunrise-pocket.m4a?v=d509cf6b',
+    musicTitle: '《走，一起去看日出吧》· 口袋里的日出',
     artVersion: 'pixel-36',
     album: [
       { file: 'window-veil.jpg', title: '窗前的头纱' },
