@@ -21,10 +21,11 @@
     guestRsvpEndpoint: 'https://mars-wedding-rsvp.pages.dev/api/guest-rsvp',
     imageBase: 'assets/img/',
     mobileImages: { 'town.jpg': 'mobile/town.webp', 'wedding.jpg': 'mobile/wedding.webp', 'hall.jpg': 'mobile/hall.webp', 'thanks.jpg': 'mobile/thanks.webp' },
+    webpImages: { 'town.jpg': 'webp/town.webp', 'wedding.jpg': 'webp/wedding.webp', 'hall.jpg': 'webp/hall.webp', 'thanks.jpg': 'webp/thanks.webp', 'farm.jpg': 'webp/farm.webp' },
     musicFile: 'assets/audio/sunrise-pocket.mp3',
     musicStreamFile: 'assets/audio/sunrise-pocket.m4a?v=d509cf6b',
     musicTitle: '《走，一起去看日出吧》· 口袋里的日出',
-    artVersion: 'pixel-36',
+    artVersion: 'pixel-37',
     album: [
       { file: 'window-veil.jpg', title: '窗前的头纱' },
       { file: 'petals.jpg', title: '花瓣落下时' },

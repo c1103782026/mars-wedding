@@ -56,7 +56,7 @@
     } catch (e) { return false; }
   })();
   function imgPath(rel) {
-    var versioned = rel.indexOf('/') === -1 || rel.indexOf('thumbs/') !== -1 || rel.indexOf('mobile/') === 0 || rel.indexOf('album/') === 0 || rel.indexOf('bonus/') === 0;
+    var versioned = rel.indexOf('/') === -1 || rel.indexOf('thumbs/') !== -1 || rel.indexOf('mobile/') === 0 || rel.indexOf('webp/') === 0 || rel.indexOf('album/') === 0 || rel.indexOf('bonus/') === 0;
     var version = CFG.artVersion && versioned ? '?v=' + encodeURIComponent(CFG.artVersion) : '';
     return IMG_BASE + rel + version;
   }
@@ -64,42 +64,88 @@
   function displayImage(rel) {
     var small = CFG.mobileImages && CFG.mobileImages[rel];
     if (small && matchMedia('(max-width: 760px)').matches) return imgPath(small);
-    if (WEBP_OK && (rel.indexOf('album/') === 0 || rel.indexOf('bonus/') === 0) && rel.indexOf('album/thumbs/') !== 0 && rel.slice(-4) === '.jpg') {
-      var slash = rel.indexOf('/');
-      return imgPath(rel.slice(0, slash + 1) + 'webp/' + rel.slice(slash + 1, -4) + '.webp');
+    if (WEBP_OK) {
+      var webp = CFG.webpImages && CFG.webpImages[rel];
+      if (webp) return imgPath(webp);
+      if ((rel.indexOf('album/') === 0 || rel.indexOf('bonus/') === 0) && rel.indexOf('album/thumbs/') !== 0 && rel.slice(-4) === '.jpg') {
+        var slash = rel.indexOf('/');
+        return imgPath(rel.slice(0, slash + 1) + 'webp/' + rel.slice(slash + 1, -4) + '.webp');
+      }
     }
     return imgPath(rel);
   }
 
   var photoPromises = Object.create(null);
   var decodedPhotos = Object.create(null);
+  var bgQueue = [];
+  var activeBgLoads = 0;
+  var activeHighLoads = 0;
+  var MAX_BG_LOADS = 2;
+
   function resolveUrl(url) {
     try { return new URL(url, document.baseURI).href; } catch (e) { return url; }
   }
   function getDecodedPhoto(url) {
     return url ? decodedPhotos[resolveUrl(url)] : null;
   }
-  function preloadPhoto(url) {
+  function pumpBgQueue() {
+    if (activeHighLoads > 0) return;
+    while (activeBgLoads < MAX_BG_LOADS && bgQueue.length) {
+      var job = bgQueue.shift();
+      if (!job || job.started) continue;
+      job.start();
+    }
+  }
+  function preloadPhoto(url, high) {
     if (!url) return Promise.resolve(null);
     var key = resolveUrl(url);
     if (decodedPhotos[key]) return Promise.resolve(decodedPhotos[key]);
-    if (photoPromises[key]) return photoPromises[key];
-    photoPromises[key] = new Promise(function (resolve) {
-      var img = new Image();
-      img.decoding = 'async';
-      function finish(ok) {
-        if (ok) decodedPhotos[key] = img;
-        else delete photoPromises[key];
-        resolve(ok ? img : null);
+    var existing = photoPromises[key];
+    if (existing) {
+      if (high && existing._promote) existing._promote();
+      return existing;
+    }
+    var job = { started: false, isHigh: Boolean(high) };
+    var promoteFn = null;
+    var p = new Promise(function (resolve) {
+      function run() {
+        if (job.started) return;
+        job.started = true;
+        if (job.isHigh) activeHighLoads++;
+        else activeBgLoads++;
+        var img = new Image();
+        img.decoding = 'async';
+        if ('fetchPriority' in img) img.fetchPriority = job.isHigh ? 'high' : 'low';
+        function settle(ok) {
+          if (job.isHigh) activeHighLoads = Math.max(0, activeHighLoads - 1);
+          else activeBgLoads = Math.max(0, activeBgLoads - 1);
+          if (ok) decodedPhotos[key] = img;
+          else delete photoPromises[key];
+          pumpBgQueue();
+          resolve(ok ? img : null);
+        }
+        img.onload = function () {
+          if (img.decode) img.decode().then(function () { settle(true); }, function () { settle(true); });
+          else settle(true);
+        };
+        img.onerror = function () { settle(false); };
+        img.src = key;
       }
-      img.onload = function () {
-        if (img.decode) img.decode().then(function () { finish(true); }, function () { finish(true); });
-        else finish(true);
+      job.start = run;
+      promoteFn = function () {
+        if (job.isHigh) return;
+        job.isHigh = true;
+        if (!job.started) run();
       };
-      img.onerror = function () { finish(false); };
-      img.src = key;
+      if (job.isHigh) run();
+      else {
+        bgQueue.push(job);
+        pumpBgQueue();
+      }
     });
-    return photoPromises[key];
+    p._promote = promoteFn;
+    photoPromises[key] = p;
+    return p;
   }
 
   function pickImageBase(cb) {
@@ -117,25 +163,45 @@
     setTimeout(function () { done(IMG_BASE); }, 2500);   // 兜底：探测超时就维持默认
   }
 
+  function applySceneBg(el, high) {
+    var rel = el.getAttribute('data-bg');
+    if (!rel) return Promise.resolve(null);
+    var absUrl = resolveUrl(displayImage(rel));
+    var artwork = "url('" + absUrl + "')";
+    if (!el.dataset.preview) {
+      return preloadPhoto(absUrl, high).then(function (ok) {
+        if (ok) { el.style.backgroundImage = artwork; el.classList.add('bg-ready'); }
+        return ok;
+      });
+    }
+    el.style.setProperty('--scene-art', artwork);
+    el.style.setProperty('--scene-preview', "url('" + el.dataset.preview + "')");
+    return preloadPhoto(absUrl, high).then(function (ok) {
+      if (ok) el.classList.add('bg-ready');
+      return ok;
+    });
+  }
+
   // 把 index.html 里的 data-img / data-bg 占位替换成真实路径
   function applyImages() {
+    var saveData = navigator.connection && navigator.connection.saveData;
+    var activeSceneEl = $('.scene.is-active');
     $$('img[data-img]').forEach(function (el) {
       var url = displayImage(el.getAttribute('data-img'));
-      if (!el.getAttribute('src')) { el.src = url; return; }
+      if (!el.getAttribute('src')) {
+        if (el.closest('.scene') === activeSceneEl) el.src = url;
+        else preloadPhoto(url, false).then(function (decoded) { if (decoded) el.src = url; });
+        return;
+      }
       // 大屏使用原图；请求失败时继续保留页面自带的头像。
-      if (matchMedia('(min-width: 761px)').matches && !(navigator.connection && navigator.connection.saveData)) {
-        preloadPhoto(url).then(function (decoded) { if (decoded) el.src = url; });
+      if (matchMedia('(min-width: 761px)').matches && !saveData) {
+        preloadPhoto(url, false).then(function (decoded) { if (decoded) el.src = url; });
       }
     });
     $$('[data-bg]').forEach(function (el) {
-      var absUrl = new URL(displayImage(el.getAttribute('data-bg')), document.baseURI).href;
-      var artwork = "url('" + absUrl + "')";
-      if (!el.dataset.preview) { el.style.backgroundImage = artwork; return; }
-      el.style.setProperty('--scene-art', artwork);
-      el.style.setProperty('--scene-preview', "url('" + el.dataset.preview + "')");
-      preloadPhoto(absUrl).then(function (ok) {
-        if (ok) el.classList.add('bg-ready');
-      });
+      var parentScene = el.closest('.scene');
+      var isVisibleNow = !parentScene || parentScene === activeSceneEl;
+      applySceneBg(el, isVisibleNow);
     });
     var og = document.querySelector('meta[property="og:image"]');
     if (og && !/^https?:\/\//i.test(og.content)) {
@@ -339,9 +405,10 @@
   }
 
   function warmAlbumPhotos(list, start, count) {
+    if (navigator.connection && navigator.connection.saveData) return;
     for (var offset = 0; offset < Math.min(count, list.length); offset++) {
       var item = list[(start + offset) % list.length];
-      if (item) preloadPhoto(displayImage(item.img));
+      if (item) preloadPhoto(displayImage(item.img), false);
     }
   }
 
@@ -353,15 +420,25 @@
     var paintToken = 0;
     var body = $('#modalBody');
     body.innerHTML = '<div class="gal">' +
-      '<div class="gal-stage"><img alt=""></div>' +
+      '<div class="gal-stage"><img class="gal-img" alt=""><span class="gal-loading" aria-hidden="true">载入中…</span></div>' +
       '<button class="gal-btn gal-prev" type="button" aria-label="上一张">◀</button>' +
       '<button class="gal-btn gal-next" type="button" aria-label="下一张">▶</button>' +
       '</div>';
     var stage = $('.gal-stage', body);
+    var stageImg = $('.gal-img', stage);
     var isWeddingAlbum = hasPhotoAlbum && list === ITEMS;
+    stageImg.classList.toggle('wedding-photo', isWeddingAlbum);
 
-    function mountPhoto(img) {
-      stage.replaceChildren(img);
+    function showPhoto(src, alt) {
+      stageImg.alt = alt;
+      if (stageImg.src !== src) stageImg.src = src;
+    }
+
+    function warmNeighbors(centerIdx) {
+      var nextItem = list[(centerIdx + 1) % list.length];
+      var prevItem = list[(centerIdx - 1 + list.length) % list.length];
+      if (nextItem) preloadPhoto(displayImage(nextItem.img), false);
+      if (prevItem && prevItem !== nextItem) preloadPhoto(displayImage(prevItem.img), false);
     }
 
     function paint() {
@@ -370,33 +447,25 @@
       var token = ++paintToken;
       if (opts.onView) opts.onView(cur);
       $('#modalTitle').textContent = it.lab + ' · ' + (cur + 1) + ' / ' + list.length;
-      var fullUrl = displayImage(it.img);
+      var fullUrl = resolveUrl(displayImage(it.img));
       var ready = getDecodedPhoto(fullUrl);
       if (ready) {
-        var readyEl = ready.cloneNode(false);
-        readyEl.alt = it.lab;
-        readyEl.classList.toggle('wedding-photo', isWeddingAlbum);
-        mountPhoto(readyEl);
-      } else {
-        if (it.thumb) {
-          var preview = new Image();
-          preview.alt = it.lab;
-          preview.decoding = 'async';
-          preview.classList.toggle('wedding-photo', isWeddingAlbum);
-          preview.src = imgPath(it.thumb);
-          mountPhoto(preview);
-        }
-        preloadPhoto(fullUrl).then(function (decoded) {
-          if (token !== paintToken || !decoded) return;
-          var fullEl = decoded.cloneNode(false);
-          fullEl.alt = it.lab;
-          fullEl.classList.toggle('wedding-photo', isWeddingAlbum);
-          mountPhoto(fullEl);
-        });
+        stage.classList.remove('is-loading');
+        showPhoto(ready.src, it.lab);
+        warmNeighbors(cur);
+        return;
       }
-      // 预热上一张与下一张，切页瞬时完成
-      preloadPhoto(displayImage(list[(cur + 1) % list.length].img));
-      preloadPhoto(displayImage(list[(cur - 1 + list.length) % list.length].img));
+      // 隐藏插画缩略图与原图同比例，可先行平滑预览；婚纱卡片为方形裁剪，避免尺寸闪跳先展示加载态
+      if (!isWeddingAlbum && it.thumb) showPhoto(resolveUrl(imgPath(it.thumb)), it.lab);
+      else { stageImg.removeAttribute('src'); stageImg.alt = ''; }
+      stage.classList.add('is-loading');
+      preloadPhoto(fullUrl, true).then(function (decoded) {
+        if (token !== paintToken) return;
+        stage.classList.remove('is-loading');
+        if (decoded) showPhoto(decoded.src, it.lab);
+        else showPhoto(fullUrl, it.lab);
+        warmNeighbors(cur);
+      });
     }
     $('.gal-prev', body).addEventListener('click', function () {
       cur = (cur - 1 + list.length) % list.length; paint();
@@ -440,6 +509,21 @@
     });
     $('#game').classList.toggle('in-album', scene === 'album' && hasPhotoAlbum);
     syncFxState();
+    if (scene !== 'title' && imagePathsReady) {
+      var targetSceneEl = scenes.find(function (el) { return el.dataset.scene === scene; });
+      if (targetSceneEl) {
+        var bgEl = $('.scene-bg[data-bg]', targetSceneEl);
+        if (bgEl && !bgEl.classList.contains('bg-ready')) applySceneBg(bgEl, true);
+        $$('img[data-img]', targetSceneEl).forEach(function (imgEl) {
+          if (!imgEl.getAttribute('src')) {
+            var imgUrl = displayImage(imgEl.getAttribute('data-img'));
+            preloadPhoto(imgUrl, true).then(function (decoded) {
+              imgEl.src = decoded ? decoded.src : imgUrl;
+            });
+          }
+        });
+      }
+    }
     if (scene === 'album') {
       if (imagePathsReady && !$('#inventory').firstElementChild) renderInventory();
       warmAlbumPhotos(ITEMS, 0, ITEMS.length);
@@ -545,7 +629,7 @@
   var HIDDEN_LIST = [
     { img: 'bonus/forever.jpg', lab: '永远在一起' },
     { img: 'bonus/ending.jpg', lab: '隐藏结局' },
-    { img: 'thanks.jpg', lab: '玫瑰时刻' }
+    { img: 'bonus/rose.jpg', lab: '玫瑰时刻' }
   ];
   if (hasPhotoAlbum) HIDDEN_LIST.forEach(function (it) { it.thumb = 'thumbs/' + it.img; });
   // 查看一张图鉴：累计已查看、给金币，集齐则解锁隐藏图片
@@ -1458,12 +1542,12 @@
 
     function warmSceneAssets() {
       if (!imagePathsReady || (navigator.connection && navigator.connection.saveData)) return;
-      var run = global.requestIdleCallback || function (cb) { setTimeout(cb, 240); };
+      var run = global.requestIdleCallback || function (cb) { setTimeout(cb, 600); };
       run(function () {
         ['wedding.jpg', 'hall.jpg', 'thanks.jpg'].forEach(function (name) {
-          preloadPhoto(displayImage(name));
+          preloadPhoto(displayImage(name), false);
         });
-        warmAlbumPhotos(ITEMS, 0, 2);
+        warmAlbumPhotos(ITEMS, 0, 3);
       });
     }
 
