@@ -192,6 +192,7 @@
     d.innerHTML = '<span>' + (icon || '✨') + '</span><span>' + msg + '</span>';
     wrap.appendChild(d);
     setTimeout(function () { d.classList.add('out'); setTimeout(function () { d.remove(); }, 400); }, 4000);
+    return d;
   }
   function achieve(name, formerName) {
     if (state.ach[name] || (formerName && state.ach[formerName])) return;
@@ -757,27 +758,83 @@
   var invitedGuest = (new URLSearchParams(location.search).get('to') || '').trim();
   var guestReplyKey = 'mars-guest-reply-v1' + (invitedGuest ? ':' + invitedGuest : '');
   var guestReply = {};
+  var guestUsesDatabase = false;
+  var guestSnapshotKey = ['state', guestReplyKey];
   var editingReceipt = null;
   var sendingGuestReply = false;
+  var rejectedGuestReply = null;
 
-  function refreshGuestReply() {
+  function renderGuestAction() {
+    if (guestReply.confirmed) $('#guestName').textContent = guestReply.confirmed.name;
+    var label = guestReply.confirmed ? '修改出席信息' : '填写姓名和人数';
+    if (guestReply.pending) label = '继续提交回执';
+    if (sendingGuestReply) label = '正在登记…';
+    var buttonText = $('#guestButtonText');
+    if (buttonText.textContent !== label) buttonText.textContent = label;
+    $('#btnGuest').disabled = sendingGuestReply;
+  }
+
+  function localGuestReply() {
     try {
       var stored = JSON.parse(localStorage.getItem(guestReplyKey));
-      if (stored && typeof stored === 'object') guestReply = stored;
+      return stored && typeof stored === 'object' ? stored : {};
+    } catch (e) { return null; }
+  }
+  function refreshGuestReply() {
+    if (!guestUsesDatabase) guestReply = localGuestReply() || guestReply;
+    renderGuestAction();
+  }
+  async function loadGuestReply() {
+    try {
+      var snapshot = await guestDatabase(guestSnapshotKey);
+      if (snapshot) { guestUsesDatabase = true; guestReply = snapshot; }
     } catch (e) {}
-    if (guestReply.confirmed) {
-      $('#guestName').textContent = guestReply.confirmed.name;
-      $('#guestButtonText').textContent = '修改出席信息';
-    }
-  }
-  function keepGuestReply() {
-    try { localStorage.setItem(guestReplyKey, JSON.stringify(guestReply)); } catch (e) {}
-  }
-  function askGuest() {
     refreshGuestReply();
+  }
+  function sameGuestState(left, right) {
+    var a = left.confirmed || {}, b = right.confirmed || {};
+    return (left.pending || {}).requestId === (right.pending || {}).requestId &&
+      a.receipt === b.receipt && a.name === b.name && a.count === b.count;
+  }
+  async function keepGuestReply(next, expected) {
+    // 持有 Web Locks 时同步比较并写入 localStorage，其余情况在同一个数据库事务中完成。
+    if (!guestUsesDatabase && navigator.locks) {
+      var local = localGuestReply();
+      if (local && !sameGuestState(local, expected)) { guestReply = local; return 'changed'; }
+      try {
+        localStorage.setItem(guestReplyKey, JSON.stringify(next));
+        guestReply = next;
+        return 'saved';
+      } catch (e) {}
+    }
+    var applied = false;
+    try {
+      guestReply = await guestDatabase(guestSnapshotKey, function (stored) {
+        var current = stored || localGuestReply() || {};
+        applied = sameGuestState(current, expected);
+        return applied ? next : current;
+      });
+    } catch (e) { return 'unavailable'; }
+    guestUsesDatabase = true;
+    if (!applied) return 'changed';
+    try { localStorage.setItem(guestReplyKey, JSON.stringify(next)); } catch (e) {}
+    return 'saved';
+  }
+  async function askGuest() {
+    if (sendingGuestReply) return;
+    if (CFG.guestRsvpEndpoint && !$('#guestConnection')) {
+      var hint = document.createElement('link');
+      hint.id = 'guestConnection';
+      hint.rel = 'preconnect';
+      hint.crossOrigin = 'anonymous';
+      hint.href = new URL(CFG.guestRsvpEndpoint, document.baseURI).origin;
+      document.head.appendChild(hint);
+    }
+    await loadGuestReply();
+    if (sendingGuestReply) return;
     editingReceipt = guestReply.confirmed ? guestReply.confirmed.receipt : null;
     var form = $('#guestReply');
-    var previous = guestReply.pending || guestReply.confirmed;
+    var previous = guestReply.pending || rejectedGuestReply || guestReply.confirmed;
     if (previous) {
       $('#gName').value = previous.name;
       $('#gCount').value = previous.count;
@@ -787,16 +844,15 @@
     }
     // 先确认可能已送达的首次回执，再凭回执修改，避免同一户被重复统计。
     var confirmingFirstReply = Boolean(guestReply.pending && !guestReply.confirmed);
-    $('#gName').readOnly = $('#gCount').readOnly = sendingGuestReply || confirmingFirstReply;
+    $('#gName').readOnly = $('#gCount').readOnly = confirmingFirstReply;
     var editing = Boolean(guestReply.confirmed);
-    if (!sendingGuestReply) {
-      $('#gOk').textContent = editing ? '保存修改' : '提交回执';
-      $('#guestReplyStatus').textContent = confirmingFirstReply ? '姓名和人数已保留，可以继续提交。' : '';
-      if (!CFG.guestRsvpEndpoint) $('#guestReplyStatus').textContent = '在线回执尚未开放。';
-    }
-    $('#gOk').disabled = sendingGuestReply || !CFG.guestRsvpEndpoint;
+    $('#gOk').textContent = guestReply.pending ? '继续提交' : editing ? '保存修改' : '提交回执';
+    $('#guestReplyStatus').textContent = guestReply.pending ? '回执待确认，姓名和人数已保留。' :
+      rejectedGuestReply ? '请核对姓名和人数后重新提交。' : '';
+    if (!CFG.guestRsvpEndpoint) $('#guestReplyStatus').textContent = '在线回执尚未开放。';
+    $('#gOk').disabled = !CFG.guestRsvpEndpoint;
     modal(editing ? '修改出席信息' : '出席回执', form);
-    if (!sendingGuestReply) $('#gName').focus();
+    (confirmingFirstReply ? $('#gOk') : $('#gName')).focus();
   }
 
   function newReplyId() {
@@ -807,62 +863,116 @@
     return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
   }
 
-  // 没有 Web Locks 的微信浏览器也要在第一次提交时共享同一份回执。
-  function reserveFirstReply(candidate, discard) {
-    return new Promise(function (resolve, reject) {
+  // 旧版预留编号仍使用字符串键，完整回执使用独立的数组键。
+  async function guestDatabase(key, update) {
+    var db = await new Promise(function (resolve, reject) {
       var open = indexedDB.open('mars-wedding-rsvp', 1);
       open.onupgradeneeded = function () { open.result.createObjectStore('firstReplies'); };
-      open.onerror = open.onblocked = function () { reject(new Error('storage unavailable')); };
-      open.onsuccess = function () {
-        var db = open.result;
-        var tx = db.transaction('firstReplies', 'readwrite');
-        var store = tx.objectStore('firstReplies');
-        var read = store.get(guestReplyKey), reserved;
-        read.onsuccess = function () {
-          reserved = read.result || candidate;
-          if (discard) {
-            if (reserved.requestId === candidate.requestId) store.delete(guestReplyKey);
-          } else if (!read.result) {
-            store.add(candidate, guestReplyKey);
-          }
-        };
-        tx.oncomplete = function () { db.close(); resolve(reserved); };
-        tx.onabort = function () { db.close(); reject(new Error('storage unavailable')); };
+      open.onsuccess = function () { resolve(open.result); };
+      open.onerror = open.onblocked = function () {
+        open.onsuccess = function () { open.result.close(); };
+        reject(new Error('storage unavailable'));
       };
     });
+    try {
+      return await new Promise(function (resolve, reject) {
+        var tx = db.transaction('firstReplies', update ? 'readwrite' : 'readonly');
+        var store = tx.objectStore('firstReplies');
+        var read = store.get(key), result;
+        read.onsuccess = function () {
+          result = update ? update(read.result) : read.result;
+          if (result === read.result) return;
+          if (result === undefined) store.delete(key);
+          else store.put(result, key);
+        };
+        tx.oncomplete = function () { resolve(result); };
+        tx.onabort = function () { reject(new Error('storage unavailable')); };
+      });
+    } finally { db.close(); }
   }
 
-  async function submitGuestReply(event) {
+  function submitGuestReply(event) {
     event.preventDefault();
     if (sendingGuestReply || !CFG.guestRsvpEndpoint) return;
     var name = $('#gName').value.trim(), count = Number($('#gCount').value);
-    var status = $('#guestReplyStatus'), button = $('#gOk');
     if (!name || name.length > 48 || /[\u0000-\u001f\u007f]/.test(name) || !Number.isSafeInteger(count) || count < 1) {
-      status.textContent = '请检查姓名，出席人数须为至少 1 人的整数。';
+      $('#guestReplyStatus').textContent = '请检查姓名，出席人数须为至少 1 人的整数。';
       return;
     }
+    deliverGuestReply(name, count, editingReceipt, null);
+  }
+
+  // 仅补发宾客点过提交的首次登记。服务端会按编号找回同一行，修改人数由宾客发起。
+  async function resumeGuestReply() {
+    if (!entered || sendingGuestReply || !CFG.guestRsvpEndpoint || document.hidden) return;
+    await loadGuestReply();
+    if (sendingGuestReply || navigator.onLine === false || $('#modalBody > #guestReply')) return;
+    var pending = guestReply.pending;
+    if (pending && pending.requestId && !guestReply.confirmed) {
+      deliverGuestReply(pending.name, pending.count, null, pending.requestId);
+    }
+  }
+
+  function reportGuestIssue(message) {
+    $('#guestReplyStatus').textContent = message;
+    if (!$('#modalBody > #guestReply')) guestToast(message);
+  }
+
+  function guestToast(message) {
+    var previous = $('#guestNotice');
+    if (previous) previous.remove();
+    toast(message, '💌').id = 'guestNotice';
+  }
+
+  function withGuestStateLock(update) {
+    return navigator.locks ? navigator.locks.request('prepare:' + guestReplyKey, update) : update();
+  }
+
+  async function deliverGuestReply(name, count, expectedReceipt, resumeId) {
     sendingGuestReply = true;
-    button.disabled = true;
+    renderGuestAction();
+    $('#gOk').disabled = true;
     $('#gName').readOnly = $('#gCount').readOnly = true;
-    status.textContent = '正在提交…';
+    $('#guestReplyStatus').textContent = '正在提交…';
     try {
-      var send = function () { return sendGuestReply(name, count, status); };
+      var prepare = function () { return prepareGuestReply(name, count, expectedReceipt, resumeId); };
+      var payload = await withGuestStateLock(prepare);
+      if (!payload) return;
+      if (!resumeId && $('#modalBody > #guestReply')) {
+        closeModal();
+        if (navigator.onLine !== false) guestToast('正在登记，可以继续浏览。');
+      }
+      if (navigator.onLine === false) {
+        reportGuestIssue(payload.receipt ? '网络未连接，联网后可继续提交。' : '回执已保存，联网后继续登记。');
+        return;
+      }
+      // 等待另一页的网络请求只占用发送锁，宾客已经可以继续浏览。
+      var send = function () { return sendGuestReply(payload); };
       if (navigator.locks) await navigator.locks.request(guestReplyKey, send);
+      else if (payload.receipt) await sendLegacyGuestEdit(payload);
       else await send();
     } catch (e) {
-      status.textContent = '回执还未确认。姓名和人数已保留，可稍后再提交。';
+      reportGuestIssue('回执待确认，可在邀请函中继续提交。');
     } finally {
       sendingGuestReply = false;
-      button.disabled = false;
+      renderGuestAction();
+      $('#gOk').disabled = false;
       $('#gName').readOnly = $('#gCount').readOnly = Boolean(guestReply.pending && !guestReply.confirmed);
     }
   }
 
-  async function sendGuestReply(name, count, status) {
-    refreshGuestReply();
-    var prior = guestReply.confirmed;
+  async function prepareGuestReply(name, count, expectedReceipt, resumeId, rechecked) {
+    await loadGuestReply();
+    var before = guestReply, prior = before.confirmed, pending = before.pending, status = $('#guestReplyStatus');
+    // 等待另一页的锁期间，这一份回执可能已确认或换成了新请求。
+    if (resumeId && (prior || !pending || pending.requestId !== resumeId)) return;
     // 另一个标签页已完成登记。本页应先展示那份回执，然后才允许修改。
-    if (prior && prior.receipt !== editingReceipt) {
+    if (prior && prior.receipt !== expectedReceipt) {
+      if (prior.name === name && prior.count === count && !pending) {
+        if ($('#modalBody > #guestReply')) closeModal();
+        guestToast('已登记 ' + count + ' 人，婚礼见！');
+        return;
+      }
       editingReceipt = prior.receipt;
       $('#gName').value = prior.name;
       $('#gCount').value = prior.count;
@@ -870,7 +980,12 @@
       status.textContent = '这份回执已登记，可以核对后修改。';
       return;
     }
-    var pending = guestReply.pending;
+    if (prior && !pending && prior.name === name && prior.count === count) {
+      rejectedGuestReply = null;
+      if ($('#modalBody > #guestReply')) closeModal();
+      guestToast('出席信息没有改动。');
+      return;
+    }
     if (pending && !prior && (pending.name !== name || pending.count !== count)) {
       $('#gName').value = pending.name;
       $('#gCount').value = pending.count;
@@ -878,14 +993,26 @@
       return;
     }
     if (!pending || pending.name !== name || pending.count !== count) {
-      pending = { name: name, count: count, requestId: newReplyId() };
+      var candidate = { name: name, count: count, requestId: newReplyId() };
+      pending = candidate;
+      if (!prior) {
+        try { pending = await guestDatabase(guestReplyKey, function (existing) { return existing || candidate; }); }
+        catch (e) {
+          if (!navigator.locks) { reportGuestIssue('当前浏览器无法保存回执，请使用系统浏览器重新打开请柬。'); return; }
+        }
+      }
+      var next = prior ? { confirmed: prior, pending: pending } : { pending: pending };
+      var stored = await keepGuestReply(next, before);
+      if (stored === 'changed') {
+        if (!rechecked) return prepareGuestReply(name, count, expectedReceipt, resumeId, true);
+        reportGuestIssue('另一页刚更新了出席信息，请核对后再提交。');
+        return;
+      }
+      if (stored === 'unavailable') {
+        reportGuestIssue('当前浏览器无法保存回执，请使用系统浏览器重新打开请柬。');
+        return;
+      }
     }
-    if (!prior && !navigator.locks) {
-      try { pending = await reserveFirstReply(pending, false); }
-      catch (e) { status.textContent = '当前浏览器无法保存回执，请使用系统浏览器重新打开请柬。'; return; }
-    }
-    guestReply.pending = pending;
-    keepGuestReply();
     if (!prior && (name !== pending.name || count !== pending.count)) {
       $('#gName').value = pending.name;
       $('#gCount').value = pending.count;
@@ -894,30 +1021,90 @@
     }
     var payload = { name: name, count: count, requestId: pending.requestId };
     if (prior) payload.receipt = prior.receipt;
-
-    var receipt = await postGuestReply(payload);
-    if (!receipt) {
-      if (!prior && !navigator.locks) await reserveFirstReply(pending, true);
-      delete guestReply.pending;
-      keepGuestReply();
-      status.textContent = '请检查姓名和人数，修改后可重新提交。';
-      return;
-    }
-    guestReply = { confirmed: { name: name, count: count, receipt: receipt } };
-    keepGuestReply();
-    if (!invitedGuest) {
-      try { localStorage.setItem('sdv-guest', name); } catch (e) {}
-    }
-    $('#guestName').textContent = name;
-    $('#guestButtonText').textContent = '修改出席信息';
-    if ($('#modalBody > #guestReply')) closeModal();
-    toast('已登记 ' + count + ' 人，婚礼见！', '💌');
-    if (!prior) achieve('专属请柬');
+    rejectedGuestReply = null;
+    return payload;
   }
 
-  async function postGuestReply(payload) {
+  // 旧微信的两个页面也必须按序修改同一行。租约覆盖单次请求超时，页面退出后可被接替。
+  async function sendLegacyGuestEdit(payload) {
+    var key = ['sending-edit', guestReplyKey, payload.receipt], owner = newReplyId();
+    async function claim() {
+      var lock = await guestDatabase(key, function (held) {
+        if (held && held.owner !== owner && held.until > Date.now()) return held;
+        return { owner: owner, until: Date.now() + 30000 };
+      });
+      return lock.owner === owner;
+    }
+    while (!await claim()) {
+      await new Promise(function (resolve) { setTimeout(resolve, 500); });
+      await loadGuestReply();
+      if (!guestReply.pending || guestReply.pending.requestId !== payload.requestId) return;
+    }
+    try { await sendGuestReply(payload, claim); }
+    finally {
+      try { await guestDatabase(key, function (held) { return held && held.owner !== owner ? held : undefined; }); }
+      catch (e) { /* 存储暂不可用时由租约到期释放。 */ }
+    }
+  }
+
+  async function sendGuestReply(payload, renew) {
+    await loadGuestReply();
+    if (!guestReply.pending || guestReply.pending.requestId !== payload.requestId) {
+      var saved = guestReply.confirmed;
+      if (!guestReply.pending && saved && saved.name === payload.name && saved.count === payload.count) {
+        guestToast('已登记 ' + payload.count + ' 人，婚礼见！');
+      }
+      return;
+    }
+    var receipt, unavailable = false;
+    try { receipt = await postGuestReply(payload, renew); }
+    catch (e) { unavailable = true; }
+    await withGuestStateLock(function () { return finishGuestReply(payload, receipt, unavailable); });
+  }
+
+  async function finishGuestReply(payload, receipt, unavailable) {
+    await loadGuestReply();
+    var before = guestReply;
+    if (!before.pending || before.pending.requestId !== payload.requestId) return;
+    if (unavailable) { reportGuestIssue('回执待确认，可在邀请函中继续提交。'); return; }
+    if (!receipt) {
+      if (!payload.receipt) {
+        try {
+          await guestDatabase(guestReplyKey, function (saved) {
+            if (saved && saved.requestId !== payload.requestId) return saved;
+          });
+        } catch (e) { if (!navigator.locks) throw e; }
+      }
+      var previous = before.confirmed;
+      var cleared = await keepGuestReply(previous ? { confirmed: previous } : {}, before);
+      if (cleared === 'changed') return;
+      if (cleared === 'unavailable') { reportGuestIssue('回执待确认，请稍后再试。'); return; }
+      rejectedGuestReply = before.pending;
+      reportGuestIssue('请核对姓名和人数后重新提交。');
+      return;
+    }
+    var confirmed = { confirmed: { name: payload.name, count: payload.count, receipt: receipt } };
+    var saved = await keepGuestReply(confirmed, before);
+    if (saved === 'changed') return;
+    if (saved === 'unavailable') guestReply = confirmed;
+    if (!invitedGuest) {
+      try { localStorage.setItem('sdv-guest', payload.name); } catch (e) {}
+    }
+    if ($('#modalBody > #guestReply')) closeModal();
+    guestToast('已登记 ' + payload.count + ' 人，婚礼见！');
+    if (!payload.receipt) achieve('专属请柬');
+  }
+
+  async function postGuestReply(payload, renew) {
     var body = JSON.stringify(payload);
     for (var attempt = 0; ; attempt++) {
+      if (attempt && payload.receipt) {
+        await loadGuestReply();
+        if (!guestReply.pending || guestReply.pending.requestId !== payload.requestId) {
+          throw new Error('superseded');
+        }
+      }
+      if (renew && !await renew()) throw new Error('superseded');
       var controller = new AbortController();
       var timeout = setTimeout(function () { controller.abort(); }, 12500);
       var response = null;
@@ -925,7 +1112,7 @@
         response = await fetch(CFG.guestRsvpEndpoint, {
           method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer',
           headers: { 'Content-Type': 'application/json' }, body: body,
-          signal: controller.signal, cache: 'no-store'
+          signal: controller.signal, cache: 'no-store', keepalive: !payload.receipt
         });
         if (response.status === 400) return null;
         if (response.ok) {
@@ -1115,7 +1302,7 @@
       if (invitedGuest || saved) $('#guestName').textContent = invitedGuest || saved;
       refreshGuestReply();
       addEventListener('storage', function (event) {
-        if (event.key === guestReplyKey) refreshGuestReply();
+        if (event.key === guestReplyKey || event.key === null) loadGuestReply();
       });
       function refreshTime() {
         tickCountdown();
@@ -1125,10 +1312,12 @@
         if (document.hidden) return;
         refreshTime();
         if (entered && !Chip.muted) Chip.musicStart();
+        resumeGuestReply();
       }
       refreshTime();
       setInterval(refreshTime, 1000);
       addEventListener('pageshow', resumeOnReturn);
+      addEventListener('online', resumeGuestReply);
       document.addEventListener('visibilitychange', resumeOnReturn);
       injectPersonalInfo();
 
@@ -1173,6 +1362,7 @@
       game.removeAttribute('inert');
       game.removeAttribute('aria-hidden');
       game.focus();
+      resumeGuestReply();
     }
     function enterWhenPlaying() {
       if (waiting && Chip.musicOn) finishEntry();
