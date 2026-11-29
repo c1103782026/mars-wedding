@@ -4,20 +4,25 @@
 #     "pillow==13.0.0",
 # ]
 # ///
-"""更新页面内的头像、场景预览和音乐前奏。运行 uv run scripts/embed_media.py，需要 ffmpeg。"""
+"""从同一模板生成两场请柬和内嵌媒体。运行 uv run scripts/embed_media.py，需要 ffmpeg、Node.js。"""
 
 import base64
 import hashlib
+import html
 import io
+import json
 import re
 import subprocess
 import tempfile
 from pathlib import Path
+from string import Template
 
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = ROOT / "index.html"
+TEMPLATE = ROOT / "scripts/invitation.html"
+PAGES = {"wedding": "index.html", "homecoming": "huimen.html"}
+SITE = "https://c1103782026.github.io/mars-wedding/"
 
 
 def jpeg(name, size, quality):
@@ -40,7 +45,7 @@ def refresh():
     config = config_path.read_text()
     source = re.search(r"musicFile: '([^']+)'", config)[1]
     stream = re.search(r"musicStreamFile: '([^'?]+)", config)[1]
-    page = PAGE.read_text()
+    page = TEMPLATE.read_text()
     for name, size in (("groom.jpg", 144), ("bride.jpg", 144), ("groom_framed.jpg", 180), ("bride_framed.jpg", 180)):
         marker = f'data-img="{name}"'
         page = replace(page, r'<img (?:src="[^"]+" )?' + re.escape(marker),
@@ -65,7 +70,17 @@ def refresh():
     def version(match):
         asset = match[1]
         return asset + "?v=" + hashlib.sha256((ROOT / asset).read_bytes()).hexdigest()[:8]
-    PAGE.write_text(re.sub(r"(assets/(?:js/[^\s\"?]+\.js|css/style\.css))\?v=[a-f0-9]+", version, page))
+    page = re.sub(r'(assets/(?:js/[\w-]+\.js|css/style\.css))(?=")', version, page)
+    events = json.loads(subprocess.check_output(
+        ["node", "-p", "JSON.stringify(require('./assets/js/config.js'))"], cwd=ROOT, text=True
+    ))
+    template = Template(page)
+    for event_id, filename in PAGES.items():
+        fields = dict(events[event_id])
+        fields["spacedName"] = " ".join(fields["eventName"])
+        fields["shareUrl"] = SITE if filename == "index.html" else SITE + filename
+        values = {key: html.escape(value) for key, value in fields.items() if isinstance(value, str)}
+        (ROOT / filename).write_text(template.substitute(values))
 
 
 if __name__ == "__main__":

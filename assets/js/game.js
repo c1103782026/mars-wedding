@@ -21,6 +21,7 @@
     hallText: '婚礼 · 中午 12:00',
     onlineReplies: false
   };
+  var eventName = CFG.eventName || '婚礼';
 
   // 婚礼日期统一从配置解析，源码里不留任何真实日期
   var WEDDING_DATE = (function () {
@@ -236,11 +237,11 @@
     bride: [
       '呀，被你发现了～我正在给花环加最后一朵郁金香。',
       '谢谢你来到这里，愿新的一年和每一个你都有好事发生。',
-      '婚礼那天，把笑容和祝福带来，就是最好的礼物！'
+      eventName + '那天，把笑容和祝福带来，就是最好的礼物！'
     ],
     npc: [
-      '「镇长刘易斯」：这场婚礼，是火星镇今年最热闹的事！',
-      '「皮埃尔」：喜糖我这儿有优惠，只对婚礼客人开放哦。',
+      '「镇长刘易斯」：这场' + eventName + '，是火星镇今年最热闹的事！',
+      '「皮埃尔」：喜糖我这儿有优惠，只对' + eventName + '客人开放哦。',
       '「威利」：我钓了条传说之鱼，当作贺礼放进汤里了。',
       '「艾米丽」：他们的好感度，早就满十颗心啦～'
     ]
@@ -841,7 +842,7 @@
         saveRsvpLocal(payload);
         var done = $('#rsvpDone'); if (done) done.hidden = false;
         Chip.play('confirm'); addGold(10);
-        toast(attending ? '回复已送达，婚礼见！💒' : '已收到，遗憾不能来也谢谢你还惦记～', '💌');
+        toast(attending ? '回复已送达，' + eventName + '见！💒' : '已收到，遗憾不能来也谢谢你还惦记～', '💌');
         renderRsvp();
       })
       .catch(function () { toast('提交失败，稍后再试', '⚠️'); });
@@ -895,7 +896,7 @@
 
   /* ---------------- 实用功能 ---------------- */
   function copyAddr() {
-    var txt = CFG.groom + ' & ' + CFG.bride + ' 婚礼\n' + CFG.dateText + ' ' + WEDDING_TIME + '\n' + CFG.address;
+    var txt = CFG.groom + ' & ' + CFG.bride + ' ' + eventName + '\n' + CFG.dateText + ' ' + WEDDING_TIME + '\n' + CFG.address;
     var done = function () { Chip.play('confirm'); toast('地址已复制，发给同行的朋友吧！', '📋'); addGold(5); };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(txt).then(done, fallback);
@@ -903,7 +904,7 @@
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = txt; document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); done(); } catch (e) { modal('婚礼地址', '<p>' + esc(txt).replace(/\n/g, '<br>') + '</p>'); }
+      try { document.execCommand('copy'); done(); } catch (e) { modal(eventName + '地址', '<p>' + esc(txt).replace(/\n/g, '<br>') + '</p>'); }
       ta.remove();
     }
   }
@@ -926,10 +927,10 @@
     var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//StardewWedding//CN',
       'BEGIN:VEVENT', 'UID:' + Date.now() + '@stardew.wedding',
       'DTSTAMP:' + toICS(new Date()), 'DTSTART:' + dt,
-      'SUMMARY:' + CFG.groom + ' & ' + CFG.bride + ' 婚礼',
+      'SUMMARY:' + CFG.groom + ' & ' + CFG.bride + ' ' + eventName,
       'LOCATION:' + CFG.address,
       'DESCRIPTION:' + WEDDING_TIME + '，记得带上好胃口和祝福！',
-      'BEGIN:VALARM', 'TRIGGER:-P1D', 'ACTION:DISPLAY', 'DESCRIPTION:明天是婚礼！', 'END:VALARM',
+      'BEGIN:VALARM', 'TRIGGER:-P1D', 'ACTION:DISPLAY', 'DESCRIPTION:明天是' + eventName + '！', 'END:VALARM',
       'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
     var blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
     var a = document.createElement('a');
@@ -941,7 +942,11 @@
     addGold(5);
   }
   var invitedGuest = (new URLSearchParams(location.search).get('to') || '').trim();
-  var guestReplyKey = 'mars-guest-reply-v1' + (invitedGuest ? ':' + invitedGuest : '');
+  // 婚礼沿用已发回执的键。回门宴的键也与任意带 ?to 的旧请柬互不重叠。
+  var homecoming = CFG.eventId === 'homecoming';
+  var guestNameKey = homecoming ? 'sdv-homecoming-guest' : 'sdv-guest';
+  var guestReplyKey = (homecoming ? 'mars-homecoming-guest-reply-v1' : 'mars-guest-reply-v1') +
+    (invitedGuest ? ':' + invitedGuest : '');
   var guestReply = {};
   var guestUsesDatabase = false;
   var guestSnapshotKey = ['state', guestReplyKey];
@@ -1155,7 +1160,7 @@
     if (prior && prior.receipt !== expectedReceipt) {
       if (prior.name === name && prior.count === count && !pending) {
         if ($('#modalBody > #guestReply')) closeModal();
-        guestToast('已登记 ' + count + ' 人，婚礼见！');
+        guestToast('已登记 ' + count + ' 人，' + eventName + '见！');
         return;
       }
       editingReceipt = prior.receipt;
@@ -1237,7 +1242,7 @@
     if (!guestReply.pending || guestReply.pending.requestId !== payload.requestId) {
       var saved = guestReply.confirmed;
       if (!guestReply.pending && saved && saved.name === payload.name && saved.count === payload.count) {
-        guestToast('已登记 ' + payload.count + ' 人，婚礼见！');
+        guestToast('已登记 ' + payload.count + ' 人，' + eventName + '见！');
       }
       return;
     }
@@ -1273,10 +1278,10 @@
     if (saved === 'changed') return;
     if (saved === 'unavailable') guestReply = confirmed;
     if (!invitedGuest) {
-      try { localStorage.setItem('sdv-guest', payload.name); } catch (e) {}
+      try { localStorage.setItem(guestNameKey, payload.name); } catch (e) {}
     }
     if ($('#modalBody > #guestReply')) closeModal();
-    guestToast('已登记 ' + payload.count + ' 人，婚礼见！');
+    guestToast('已登记 ' + payload.count + ' 人，' + eventName + '见！');
     if (!payload.receipt) achieve('专属请柬');
   }
 
@@ -1485,7 +1490,7 @@
       Player.start();
 
       var saved = null;
-      try { saved = localStorage.getItem('sdv-guest'); } catch (e) {}
+      try { saved = localStorage.getItem(guestNameKey); } catch (e) {}
       if (invitedGuest || saved) $('#guestName').textContent = invitedGuest || saved;
       refreshGuestReply();
       addEventListener('storage', function (event) {
@@ -1620,7 +1625,6 @@
       var em = CFG.parkingText ? '<em>（' + CFG.parkingText + '）</em>' : '';
       el.innerHTML = CFG.place + em;
     });
-    // 婚礼日期：源码里只放占位，真实日期由 config.js 注入（便于开源脱敏）
     $$('[data-date-text]').forEach(function (el) {
       el.innerHTML = CFG.dateText + (CFG.dateNote ? '<em>' + CFG.dateNote + '</em>' : '');
     });
@@ -1628,12 +1632,6 @@
     $$('[data-address]').forEach(function (el) { el.textContent = CFG.address; });
     $('#btnGuestbook').hidden = CFG.onlineReplies === false;
     if (CFG.onlineReplies === false) $('#btnRsvp').hidden = true;
-    var t = CFG.groom + '❤️' + CFG.bride + '的婚礼邀请';
-    var desc = CFG.dateText + '，' + WEDDING_TIME + '。我们在' + CFG.place + '等你来喝喜酒。';
-    document.title = t;
-    var m = $('#metaDesc'); if (m) m.setAttribute('content', desc);
-    m = $('#ogTitle'); if (m) m.setAttribute('content', t);
-    m = $('#ogDesc'); if (m) m.setAttribute('content', desc);
   }
 
   global.Game = { go: go, back: back, toast: toast, say: say, modal: modal, state: state };

@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<!-- 由 scripts/invitation.html 生成：uv run scripts/embed_media.py -->
+<html lang="zh-CN" data-event="$eventId">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#5a3115" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>$shareTitle</title>
+<meta name="description" id="metaDesc" content="$shareDescription" />
+<meta name="robots" content="noindex,nofollow" />
+<!-- 微信 / 社交分享缩略图 -->
+<meta property="og:type" content="website" />
+<meta property="og:url" content="$shareUrl" />
+<meta property="og:title" id="ogTitle" content="$shareTitle" />
+<meta property="og:description" id="ogDesc" content="$shareDescription" />
+<meta property="og:image" content="https://c1103782026.github.io/mars-wedding/assets/img/share-cover.jpg" />
+<meta property="og:image:type" content="image/jpeg" />
+<meta property="og:image:width" content="300" />
+<meta property="og:image:height" content="300" />
+<meta property="og:image:alt" content="火星镇婚礼花拱门下的一对像素新人" />
+<link rel="apple-touch-icon" href="assets/img/share-cover.jpg" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath fill='%23d9453b' d='M1 1h2v1H1zM6 1h2v1H6zM1 2h8v3H1zM2 5h6v1H2zM3 6h4v1H3zM4 7h2v1H4z'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="assets/css/style.css" />
+<script defer src="assets/js/config.js"></script>
+<script defer src="assets/js/icons.js"></script>
+<script defer src="assets/js/audio.js"></script>
+<script defer src="assets/js/fx.js"></script>
+<script defer src="assets/js/player.js"></script>
+<script defer src="assets/js/game.js"></script>
+</head>
+<body class="season-spring">
+
+<!-- ============ 加载 / 开机自检 ============ -->
+<div id="boot" class="boot">
+  <div class="boot-inner">
+    <div class="boot-logo">STARDEW&nbsp;WEDDING</div>
+    <div class="boot-bar"><i></i></div>
+    <div class="boot-tip">正在载入火星镇${eventLabel}…</div>
+  </div>
+</div>
+
+<section id="musicPrompt" class="music-entry" aria-labelledby="musicEntryTitle" hidden>
+  <div class="entry-card panel">
+    <span class="ico ico-lg" data-icon="envelope" aria-hidden="true"></span>
+    <h1 id="musicEntryTitle">火星镇${eventName}请柬</h1>
+    <div class="entry-actions">
+      <button type="button" class="wood-btn" id="musicPlay"><span aria-hidden="true">♪</span>播放音乐</button>
+      <button type="button" class="entry-quiet" id="musicMute">静音浏览</button>
+    </div>
+    <p id="musicEntryStatus" role="status" hidden></p>
+  </div>
+</section>
+
+<!-- ============ 游戏机身 ============ -->
+<div id="game" class="game" tabindex="-1" inert aria-hidden="true">
+
+  <!-- 全局特效画布（花瓣 / 点击粒子 / 撒花） -->
+  <canvas id="fx-canvas" class="fx-canvas"></canvas>
+  <!-- 天气与光照 -->
+  <div class="weather-layer" id="weatherLayer"></div>
+  <div class="daylight" id="daylight"></div>
+  <div class="vignette"></div>
+  <div class="scanline"></div>
+
+  <!-- ---------- 标题界面 ---------- -->
+  <section class="screen screen--title is-active" id="screen-title">
+    <div class="title-sky">
+      <div class="cloud c1"></div>
+      <div class="cloud c2"></div>
+      <div class="cloud c3"></div>
+      <div class="birds"><span></span><span></span><span></span></div>
+    </div>
+    <div class="title-town" data-bg="town.jpg"></div>
+    <div class="title-grass"></div>
+
+    <div class="title-content">
+      <div class="title-logo">
+        <div class="logo-line1">STARDEW</div>
+        <div class="logo-line2">WEDDING</div>
+        <div class="logo-sub">火星镇 · $eventLabel</div>
+      </div>
+
+      <div class="title-couple">
+        <div class="cp cp-groom"><img data-img="groom.jpg" alt="新郎" data-alt="groom" /><b data-name="groom">新郎</b></div>
+        <div class="cp-heart" id="titleHeart">❤</div>
+        <div class="cp cp-bride"><img data-img="bride.jpg" alt="新娘" data-alt="bride" /><b data-name="bride">新娘</b></div>
+      </div>
+
+      <nav class="title-menu" id="titleMenu">
+        <button class="wood-btn" data-go="invite"><span class="ico" data-icon="envelope"></span>邀请函<em>New Game</em></button>
+        <button class="wood-btn" data-go="quest"><span class="ico" data-icon="calendar"></span>${eventName}任务<em>Quest Log</em></button>
+        <button class="wood-btn" data-go="album"><span class="ico" data-icon="camera"></span>相册图鉴<em>Collection</em></button>
+        <button class="wood-btn" data-go="board"><span class="ico" data-icon="note"></span>祝福彩蛋<em>Good Wishes</em></button>
+      </nav>
+
+      <div class="press-any" id="pressAny">▶ 轻触进入火星镇 ◀</div>
+    </div>
+
+    <!-- <div class="title-version">v1.0.20 · 婚礼信息见 assets/js/game.js CFG</div> -->
+  </section>
+
+  <!-- ---------- 世界（章节容器） ---------- -->
+  <main class="world" id="world">
+
+    <!-- 场景 1：邀请函 -->
+    <section class="scene" data-scene="invite">
+      <div class="scene-bg" data-bg="wedding.jpg"></div>
+      <div class="scene-shade"></div>
+      <div class="scene-inner">
+        <h2 class="scene-title"><span class="ico" data-icon="envelope"></span> 邀 请 函</h2>
+
+        <div class="portraits">
+          <div class="pf" data-talk="groom">
+            <img data-img="groom_framed.jpg" alt="新郎" data-alt="groom" />
+            <span class="pf-name" data-name="groom" data-suffix=" Lv.99">新郎 Lv.99</span>
+            <span class="pf-tag">职业：新郎</span>
+          </div>
+          <div class="pf-mid">
+            <div class="ring-anim"><span class="ico ico-lg" data-icon="ring"></span></div>
+            <div class="pf-vs">＋</div>
+          </div>
+          <div class="pf" data-talk="bride">
+            <img data-img="bride_framed.jpg" alt="新娘" data-alt="bride" />
+            <span class="pf-name" data-name="bride" data-suffix=" Lv.99">新娘 Lv.99</span>
+            <span class="pf-tag">职业：新娘</span>
+          </div>
+        </div>
+        <p class="tips">点击头像，听听我们的欢迎语。</p>
+
+        <div class="panel invite-card">
+          <div class="panel-title">✦ ${spacedName} 邀 请 ✦</div>
+          <p class="ic-line">亲爱的村民 <b class="hl" id="guestName">旅行者</b>：</p>
+          <p class="ic-line">$invitationIntro</p>
+          <p class="ic-line">愿这场温暖的相聚，有你同行 —— </p>
+          <p class="ic-line big">${invitationLead} <b class="hl" data-name="groom">新郎</b> ❤ <b class="hl" data-name="bride">新娘</b> 的${eventName}</p>
+          <p class="ic-line">带上您的好心情，就是最好的礼物 🎁</p>
+          <div class="stamp">囍</div>
+        </div>
+
+        <div class="btn-row">
+          <button type="button" class="wood-btn sm" id="btnGuest"><span class="ico" data-icon="note"></span><span id="guestButtonText" aria-live="polite">填写姓名和人数</span></button>
+          <button class="wood-btn sm" data-go="quest"><span class="ico" data-icon="calendar"></span>查看${eventName}详情 ▶</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 场景 2：任务日志（时间地点） -->
+    <section class="scene" data-scene="quest">
+      <div class="scene-bg" data-bg="town.jpg"></div>
+      <div class="scene-shade"></div>
+      <div class="scene-inner">
+        <h2 class="scene-title"><span class="ico" data-icon="calendar"></span>任 务 日 志 · Quest Log</h2>
+
+        <div class="panel quest-panel">
+          <div class="quest-head">
+            <span class="quest-badge">主线任务</span>
+            <h3>参加${eventName}</h3>
+          </div>
+          <div class="quest-body">
+            <div class="q-row"><i class="q-ico">📅</i><span class="q-k">日期</span><span class="q-v" data-date-text>$dateText</span></div>
+            <div class="q-row"><i class="q-ico">⏰</i><span class="q-k">时间</span><span class="q-v" data-time-text>$timeText</span></div>
+            <div class="q-row"><i class="q-ico">📍</i><span class="q-k">地点</span><span class="q-v" data-place-em>$place</span></div>
+            <div class="q-row"><i class="q-ico">🧭</i><span class="q-k">地址</span><span class="q-v" data-address>$address</span></div>
+            <div class="q-row"><i class="q-ico">🎽</i><span class="q-k">装备</span><span class="q-v">笑容 ×1 · 好胃口 ×1 · 祝福 ×∞</span></div>
+            <div class="q-row"><i class="q-ico">🏆</i><span class="q-k">奖励</span><span class="q-v">喜糖 ×2 · 好感度 +10 · 成就「见证幸福」</span></div>
+          </div>
+
+          <div class="quest-date">
+            <div class="cal-mini">
+              <div class="cal-head" id="calHead">— 年 — 月</div>
+              <div class="cal-week"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+              <div class="cal-grid" id="calGrid"></div>
+            </div>
+          </div>
+
+          <div class="quest-foot">
+            <button class="wood-btn sm" id="btnCopyAddr">📋 复制地址</button>
+            <button class="wood-btn sm" id="btnMap">🗺 打开地图导航</button>
+            <button class="wood-btn sm" id="btnICS">🗓 加入日历提醒</button>
+            <button class="wood-btn sm" id="btnRsvp">💌 出席回复</button>
+          </div>
+        </div>
+
+        <div class="panel countdown-panel">
+          <div class="panel-title">距离开席还有</div>
+          <div class="countdown" id="countdown">
+            <div class="cd"><b id="cdD">--</b><span>天</span></div>
+            <div class="cd"><b id="cdH">--</b><span>时</span></div>
+            <div class="cd"><b id="cdM">--</b><span>分</span></div>
+            <div class="cd"><b id="cdS">--</b><span>秒</span></div>
+          </div>
+          <div class="cd-bar"><i id="cdBar"></i></div>
+          <p class="cd-tip" id="cdTip">时间在火星镇流淌得很慢，但幸福来得正好。</p>
+        </div>
+
+        <div class="map-card panel">
+          <div class="panel-title">🌼 像 素 婚 礼 插 画</div>
+          <div class="hall-shot"><img decoding="async" data-img="hall.jpg" alt="像素婚礼场景示意" /></div>
+          <p class="tips">小镇场景示意，非实际婚宴场地照片</p>
+          <div class="btn-row">
+            <button type="button" class="wood-btn sm" data-go="album"><span class="ico" data-icon="camera"></span>查看相册图鉴 ▶</button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- 场景 3：相册图鉴 -->
+    <section class="scene" data-scene="album">
+      <div class="scene-bg" data-bg="town.jpg"></div>
+      <div class="scene-shade"></div>
+      <div class="scene-inner">
+        <h2 class="scene-title"><span class="ico" data-icon="camera"></span>相 册 图 鉴 · Album</h2>
+        <p class="tips" id="albumHint">点开图片可翻页，看完图鉴即可解锁小镇插画。</p>
+        <div class="inventory" id="inventory"></div>
+
+        <div class="btn-row album-actions">
+          <button type="button" class="wood-btn sm" id="giftBox"><span class="ico" data-icon="gift"></span>开礼物盒</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 场景 4：祝福彩蛋 -->
+    <section class="scene" data-scene="board">
+      <div class="scene-bg" data-bg="hall.jpg"></div>
+      <div class="scene-shade"></div>
+      <div class="scene-inner">
+        <h2 class="scene-title"><span class="ico" data-icon="note"></span>祝 福 彩 蛋</h2>
+
+        <div class="ending panel" id="ending">
+          <div class="ending-shot"><img decoding="async" data-img="thanks.jpg" alt="新人相伴的小镇婚礼插画"></div>
+          <div class="ending-copy">
+            <div class="panel-title">✦ 感 谢 阅 读 ✦</div>
+            <p class="small">愿新的一年，喜乐常在；愿往后的日子，岁岁美满。</p>
+            <div class="btn-row">
+              <button type="button" class="wood-btn sm" id="btnOpenFish">🎣 钓起幸福</button>
+              <button type="button" class="wood-btn sm" id="btnGuestbook" hidden>宾客留言</button>
+              <button type="button" class="wood-btn sm" id="btnRestart">回到首页</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ---------- HUD ---------- -->
+  <div class="hud" id="hud">
+    <div class="hud-clock panel-mini" role="group" aria-label="北京时间">
+      <div class="hc-season" id="hcSeason">—</div>
+      <div class="hc-week" id="hcWeek">—</div>
+      <div class="hc-time"><span id="hcTime">—</span></div>
+      <div class="hc-dial"><i id="hcHand"></i></div>
+    </div>
+    <div class="hud-gold panel-mini">
+      <span class="ico" data-icon="heart"></span><b id="hudGold">0</b><em>g</em>
+    </div>
+    <div class="hud-tools">
+      <button class="mini-btn" id="btnSeason" title="切换季节">🌸</button>
+      <button class="mini-btn" id="btnNight" title="昼夜">🌞</button>
+      <button class="mini-btn off" id="btnMusic" title="背景音乐" aria-label="背景音乐" aria-pressed="false">🎵</button>
+      <button class="mini-btn off" id="btnPad" title="召唤/收起摇杆">🕹</button>
+      <button class="mini-btn" id="btnFull" title="全屏">⛶</button>
+    </div>
+  </div>
+
+  <!-- ---------- 工具栏 / 章节切换 ---------- -->
+  <nav class="toolbar" id="toolbar" aria-label="请柬章节">
+    <button class="slot" data-go="title" data-icon="star" aria-label="首页"><small aria-hidden="true">首页</small></button>
+    <button class="slot" data-go="invite" data-icon="envelope" aria-label="邀请函"><small aria-hidden="true">请柬</small></button>
+    <button class="slot" data-go="quest" data-icon="calendar" aria-label="${eventName}任务"><small aria-hidden="true">$eventName</small></button>
+    <button class="slot" data-go="album" data-icon="camera" aria-label="相册图鉴"><small aria-hidden="true">相册</small></button>
+    <button class="slot" data-go="board" data-icon="note" aria-label="祝福彩蛋"><small aria-hidden="true">祝福</small></button>
+  </nav>
+
+  <div id="panelStash" hidden>
+    <form id="guestReply" class="guest-reply" data-modal-panel>
+      <label for="gName">姓名</label>
+      <input id="gName" class="pix-input" type="text" autocomplete="name" maxlength="48" required />
+      <label for="gCount">出席人数（含本人）</label>
+      <input id="gCount" class="pix-input" type="number" inputmode="numeric" min="1" step="1" value="1" required />
+      <p id="guestReplyStatus" role="status" aria-live="polite"></p>
+      <button type="submit" class="wood-btn sm" id="gOk">提交回执</button>
+    </form>
+    <div class="fish-panel" id="fishGame" data-modal-panel>
+          <p class="tips">点一下抛竿，光标进入绿色区域时再点一下收杆。钓到三条鱼，就能收下一份祝福。</p>
+          <div class="fish-bar" id="fishBar">
+            <div class="fish-zone" id="fishZone"></div>
+            <div class="fish-cursor" id="fishCursor"></div>
+          </div>
+          <div class="fish-row">
+            <button class="wood-btn sm" id="btnFish">抛竿</button>
+            <span class="fish-score">渔获：<b id="fishScore">0</b> / 3</span>
+          </div>
+        </div>
+    <div id="guestBook" data-modal-panel>
+      <div class="panel post-panel">
+          <div class="panel-title">写下你的祝福，钉在木板上</div>
+          <div class="post-form">
+            <input id="wishName" class="pix-input" maxlength="12" placeholder="你的名字（村民代号）" />
+            <textarea id="wishText" class="pix-input" maxlength="80" rows="2" placeholder="祝福语…（最多 80 字）"></textarea>
+            <button class="wood-btn sm" id="btnWish">📌 钉上公告板</button>
+          </div>
+        </div>
+
+        <div class="board" id="board"></div>
+    </div>
+  </div>
+
+  <!-- ---------- 对话框 ---------- -->
+  <div class="dialogue" id="dialogue">
+    <div class="dlg-box panel">
+      <div class="dlg-face"><img id="dlgFace" alt="" /></div>
+      <div class="dlg-main">
+        <div class="dlg-name" id="dlgName" data-name="groom">新郎</div>
+        <p class="dlg-text" id="dlgText"></p>
+        <div class="dlg-next" id="dlgNext">▼</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ---------- 摇杆（移动端） ---------- -->
+  <div class="dpad" id="dpad">
+    <div class="dpad-cross">
+      <button data-dir="up">▲</button>
+      <button data-dir="left">◀</button>
+      <button data-dir="right">▶</button>
+      <button data-dir="down">▼</button>
+    </div>
+    <div class="dpad-ab">
+      <button data-key="b" aria-label="返回">返回</button>
+      <button data-key="a" aria-label="互动">互动</button>
+    </div>
+  </div>
+
+  <!-- ---------- 弹窗 ---------- -->
+  <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-box panel">
+      <button class="modal-x" id="modalX" type="button" aria-label="关闭">✕</button>
+      <div class="modal-title" id="modalTitle">标题</div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Toast / 成就 -->
+  <div class="toast-wrap" id="toastWrap"></div>
+</div>
+
+<!-- 请柬配置随网页公开，只填写宾客可见的信息。 -->
+<audio id="weddingMusic" preload="none" playsinline webkit-playsinline loop></audio>
+<script id="musicOpening" type="application/octet-stream"></script>
+</body>
+</html>
