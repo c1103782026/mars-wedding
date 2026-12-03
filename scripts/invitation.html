@@ -10,6 +10,7 @@
 <title>$shareTitle</title>
 <meta name="description" id="metaDesc" content="$shareDescription" />
 <meta name="robots" content="noindex,nofollow" />
+<link rel="canonical" href="$shareUrl" />
 <!-- 微信 / 社交分享缩略图 -->
 <meta property="og:type" content="website" />
 <meta property="og:url" content="$shareUrl" />
@@ -37,14 +38,14 @@
   <div class="boot-inner">
     <div class="boot-logo">STARDEW&nbsp;WEDDING</div>
     <div class="boot-bar"><i></i></div>
-    <div class="boot-tip">正在载入火星镇${eventLabel}…</div>
+    <div class="boot-tip">正在载入${eventName}请柬…</div>
   </div>
 </div>
 
 <section id="musicPrompt" class="music-entry" aria-labelledby="musicEntryTitle" hidden>
   <div class="entry-card panel">
     <span class="ico ico-lg" data-icon="envelope" aria-hidden="true"></span>
-    <h1 id="musicEntryTitle">火星镇${eventName}请柬</h1>
+    <h1 id="musicEntryTitle">${eventName}请柬</h1>
     <div class="entry-actions">
       <button type="button" class="wood-btn" id="musicPlay"><span aria-hidden="true">♪</span>播放音乐</button>
       <button type="button" class="entry-quiet" id="musicMute">静音浏览</button>

@@ -21,7 +21,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "scripts/invitation.html"
-PAGES = {"wedding": "index.html", "homecoming": "huimen.html"}
+PAGE_SLUGS = {"wedding": "", "homecoming": "bride"}
 SITE = "https://c1103782026.github.io/mars-wedding/"
 
 
@@ -75,12 +75,16 @@ def refresh():
         ["node", "-p", "JSON.stringify(require('./assets/js/config.js'))"], cwd=ROOT, text=True
     ))
     template = Template(page)
-    for event_id, filename in PAGES.items():
+    for event_id, slug in PAGE_SLUGS.items():
         fields = dict(events[event_id])
         fields["spacedName"] = " ".join(fields["eventName"])
-        fields["shareUrl"] = SITE if filename == "index.html" else SITE + filename
+        fields["shareUrl"] = SITE + slug
         values = {key: html.escape(value) for key, value in fields.items() if isinstance(value, str)}
-        (ROOT / filename).write_text(template.substitute(values))
+        invitation = template.substitute(values)
+        # GitHub Pages 直接用 /bride 提供 bride.html，两条回门宴入口共用同一份内容。
+        (ROOT / f"{slug or 'index'}.html").write_text(invitation)
+        if event_id == "homecoming":
+            (ROOT / "huimen.html").write_text(invitation)
 
 
 if __name__ == "__main__":

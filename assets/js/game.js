@@ -484,6 +484,7 @@
   /* ---------------- 场景路由 ---------------- */
   function go(scene, silent) {
     var scenes = $$('.scene');
+    scene = scene || 'title';
     if (scene !== 'title' && !scenes.some(function (el) { return el.dataset.scene === scene; })) {
       scene = 'title';
       history.replaceState(null, '', '#title');
@@ -534,7 +535,7 @@
     if (scene === 'quest') { tickCountdown(true); renderRsvp(); }
     $('#hud').classList.add('show');
     $('#toolbar').classList.add('show');
-    location.hash = scene;
+    if (scene !== 'title' || location.hash) location.hash = scene;
   }
   function back() { go('title'); }
 
@@ -1524,6 +1525,14 @@
 
   var entered = false, imagePathsReady = false;
   function boot() {
+    // 已发出的回门宴链接继续打开同一份请柬，保留专属称呼和当前章节。
+    var canonical = document.querySelector('link[rel="canonical"]');
+    if (homecoming && canonical) {
+      var target = new URL(canonical.href);
+      if (new URL('.', target).href === new URL('.', location.href).href && target.pathname !== location.pathname) {
+        history.replaceState(history.state, '', target.pathname + location.search + location.hash);
+      }
+    }
     var splash = $('#boot'), entry = $('#musicPrompt'), game = $('#game');
     var playButton = $('#musicPlay'), feedback = $('#musicEntryStatus');
     var waiting = false, waitTimer, attempt = 0;

@@ -15,8 +15,8 @@
       dateText: '2027 年 1 月 1 日 · 星期五',
       timeText: '中午 12:00',
       dateNote: '元旦',
-      place: '金凤南苑安置小区',
-      address: '福建省莆田市仙游县金凤南苑安置小区',
+      place: '金凤桥安置房',
+      address: '福建省仙游县金凤桥安置小区',
       guestRsvpEndpoint: 'https://mars-wedding-rsvp.pages.dev/api/guest-rsvp'
     },
     homecoming: {
