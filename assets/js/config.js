@@ -28,7 +28,8 @@
       dateText: '2027 年 1 月 2 日 · 星期六',
       timeText: '晚上 18:00',
       dateNote: '',
-      place: '福清馨园大酒店',
+      place: '融泰大酒楼',
+      address: '福清市龙田镇融泰大酒楼',
       guestRsvpEndpoint: 'https://mars-wedding-rsvp.pages.dev/api/homecoming-rsvp'
     }
   };
