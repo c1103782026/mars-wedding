@@ -29,6 +29,7 @@
       timeText: '晚上 18:00',
       dateNote: '',
       place: '融泰大酒楼',
+      sharePlace: '福清融泰大酒楼',
       address: '福清市龙田镇融泰大酒楼',
       guestRsvpEndpoint: 'https://mars-wedding-rsvp.pages.dev/api/homecoming-rsvp'
     }
@@ -61,7 +62,7 @@
     cfg.mapPlace = cfg.address;
     cfg.hallText = cfg.eventLabel + ' · ' + cfg.timeText;
     cfg.shareTitle = cfg.groom + '❤️' + cfg.bride + '的' + cfg.eventName + '邀请';
-    cfg.shareDescription = cfg.dateText + '，' + cfg.timeText + '。我们在' + cfg.place + '等你来喝喜酒。';
+    cfg.shareDescription = cfg.dateText + '，' + cfg.timeText + '。我们在' + (cfg.sharePlace || cfg.place) + '等你来喝喜酒。';
     return cfg;
   }
 
